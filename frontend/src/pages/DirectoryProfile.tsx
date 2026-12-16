@@ -44,14 +44,20 @@ export default function DirectoryProfile() {
         setReferenceCount(refCount ?? 0);
 
         // Track profile visit if visitor is a customer
+        // Once per browser session per profile: this effect re-runs on every auth refresh, and
+        // each run used to log another visit.
         if (currentUser && currentUser.role === 'customer' && currentUser.id !== id) {
-          try {
-            await supabase.from('profile_visits').insert({
+          const visitKey = `tm-visit-${currentUser.id}-${id}`;
+          let alreadyLogged = false;
+          try { alreadyLogged = sessionStorage.getItem(visitKey) === '1'; } catch { /* storage blocked */ }
+          if (!alreadyLogged) {
+            const { error: visitError } = await supabase.from('profile_visits').insert({
               visitor_id: currentUser.id,
               provider_id: id
             });
-          } catch {
-            // ignore unique constraint violations silently
+            if (!visitError) {
+              try { sessionStorage.setItem(visitKey, '1'); } catch { /* storage blocked */ }
+            }
           }
         }
       }

@@ -1,127 +1,145 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useCallback } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { MessageSquare, Eye } from 'lucide-react';
 import { supabase } from '../../lib/supabaseClient';
 import { useAuth } from '../../contexts/AuthContext';
-import { useNavigate } from 'react-router-dom';
+import { useToast } from '../../contexts/NotificationContext';
 import { getOrCreateConversation } from '../../lib/messaging';
 
-interface ProfileVisit {
-  id: string;
-  visited_at: string;
-  visitor: {
-    id: string;
-    first_name: string;
-    last_name: string;
-    role: string;
-  };
+interface ProfileVisitor {
+  visitor_id: string;
+  first_name: string | null;
+  last_name: string | null;
+  avatar_url: string | null;
+  role: string;
+  learner_type: string | null;
+  last_visited_at: string;
+  visit_count: number;
+}
+
+function displayName(v: ProfileVisitor): string {
+  return `${v.first_name ?? ''} ${v.last_name ?? ''}`.trim() || 'TutorMina member';
+}
+
+function initials(v: ProfileVisitor): string {
+  return `${v.first_name?.[0] ?? ''}${v.last_name?.[0] ?? ''}`.toUpperCase() || '?';
+}
+
+function formatVisit(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, {
+    weekday: 'short', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit',
+  });
 }
 
 export default function ProfileVisits() {
   const { profile } = useAuth();
   const navigate = useNavigate();
-  const [visits, setVisits] = useState<ProfileVisit[]>([]);
+  const { showToast } = useToast();
+  const [visitors, setVisitors] = useState<ProfileVisitor[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [messagingId, setMessagingId] = useState<string | null>(null);
+
+  const load = useCallback(async () => {
+    setLoading(true);
+    setLoadError(null);
+    // A database function (not a table join): it returns only the visitor's public details and
+    // is limited to the signed-in tutor/coach's own visitors. Joining profiles directly returned
+    // null for anyone the provider has no booking with, which used to crash this page.
+    const { data, error } = await supabase.rpc('get_profile_visitors', { p_limit: 50 });
+    if (error) {
+      console.error('Failed to load profile visitors:', error);
+      setLoadError('We could not load your profile visitors. Please try again.');
+    } else {
+      setVisitors((data ?? []) as ProfileVisitor[]);
+    }
+    setLoading(false);
+  }, []);
 
   useEffect(() => {
-    async function fetchVisits() {
-      if (!profile) return;
-      const { data } = await supabase
-        .from('profile_visits')
-        .select(`
-          id,
-          visited_at,
-          visitor:profiles!visitor_id (
-            id,
-            first_name,
-            last_name,
-            role
-          )
-        `)
-        .eq('provider_id', profile.id)
-        .order('visited_at', { ascending: false })
-        .limit(50);
-        
-      if (data) {
-        setVisits(data as unknown as ProfileVisit[]);
-      }
-      setLoading(false);
-    }
-    
-    fetchVisits();
-  }, [profile]);
+    if (profile) void load();
+  }, [profile, load]);
 
-  const handleMessage = async (visitorId: string) => {
+  const handleMessage = async (visitor: ProfileVisitor) => {
+    setMessagingId(visitor.visitor_id);
     try {
-      const conversation = await getOrCreateConversation(visitorId);
-      // Pass a query parameter to open the compose box with a template if we want
+      const conversation = await getOrCreateConversation(visitor.visitor_id);
       navigate(`/dashboard/messages?c=${conversation.id}&template=intro`);
     } catch (err) {
       console.error('Error starting conversation:', err);
+      showToast('error', 'Could not start the conversation. Please try again.');
+    } finally {
+      setMessagingId(null);
     }
   };
 
   return (
-    <div className="container animate-fade-in" style={{ padding: '2rem 0', maxWidth: '800px' }}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '2rem' }}>
-        <button onClick={() => navigate('/dashboard')} style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: '1.5rem', color: '#64748b' }}>
-          &larr;
-        </button>
-        <h1 style={{ fontSize: '1.75rem', fontWeight: 800, color: 'var(--color-primary-dark)', margin: 0 }}>
-          Profile Visits
+    <div>
+      <div className="dashboard-page-header">
+        <h1 className="dashboard-page-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <Eye size={28} /> Profile Visits
         </h1>
+        <p className="dashboard-page-subtitle">
+          Signed-in members who viewed your profile. Reach out to offer a free intro call or to say hello.
+        </p>
       </div>
 
-      <div className="glass-card">
-        <p style={{ color: 'var(--color-text-muted)', marginBottom: '2rem' }}>
-          See who has been viewing your profile recently. Reach out to prospective students to offer a free intro call or advertise a special!
-        </p>
-
-        {loading ? (
-          <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b' }}>Loading visits...</div>
-        ) : visits.length === 0 ? (
-          <div style={{ padding: '3rem', textAlign: 'center', color: '#64748b', background: '#f8fafc', borderRadius: '8px' }}>
-            No profile visits yet. Check back soon!
-          </div>
-        ) : (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
-            {visits.map((visit) => (
-              <div key={visit.id} style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                padding: '1.25rem',
-                border: '1px solid #e2e8f0',
-                borderRadius: '8px',
-                background: '#fff',
-                transition: 'transform 0.15s, box-shadow 0.15s',
-                cursor: 'default'
-              }}
-              onMouseOver={(e) => {
-                e.currentTarget.style.transform = 'translateY(-2px)';
-                e.currentTarget.style.boxShadow = '0 4px 12px rgba(0,0,0,0.05)';
-              }}
-              onMouseOut={(e) => {
-                e.currentTarget.style.transform = 'translateY(0)';
-                e.currentTarget.style.boxShadow = 'none';
-              }}>
-                <div>
-                  <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--color-primary-dark)' }}>
-                    {visit.visitor.first_name} {visit.visitor.last_name}
-                  </div>
-                  <div style={{ fontSize: '0.85rem', color: '#64748b', marginTop: '0.25rem' }}>
-                    Visited on {new Date(visit.visited_at).toLocaleDateString(undefined, { weekday: 'long', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                  </div>
-                </div>
-                <button
-                  onClick={() => handleMessage(visit.visitor.id)}
-                  className="btn btn-outline"
-                  style={{ padding: '0.5rem 1rem', fontSize: '0.9rem', borderColor: 'var(--color-primary)', color: 'var(--color-primary-dark)' }}
-                >
-                  💬 Send Message
-                </button>
+      <div className="content-panel">
+        <div className="content-panel-body">
+          {loading ? (
+            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--color-text-muted)' }}>Loading visits...</div>
+          ) : loadError ? (
+            <div style={{ padding: '2rem', textAlign: 'center' }}>
+              <p style={{ color: '#93000A', marginBottom: '1rem' }}>{loadError}</p>
+              <button className="btn btn-outline" onClick={() => void load()}>Try again</button>
+            </div>
+          ) : visitors.length === 0 ? (
+            <div className="empty-state">
+              <div className="empty-state-icon"><Eye size={40} /></div>
+              <div className="empty-state-title">No profile visits yet</div>
+              <div className="empty-state-text">
+                When a signed-in member views your profile in the directory they will appear here.
+                Visits from people who aren't signed in can't be identified, so they aren't shown.
               </div>
-            ))}
-          </div>
-        )}
+            </div>
+          ) : (
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.75rem' }}>
+              {visitors.map((v) => (
+                <div key={v.visitor_id} className="student-row" style={{ border: '1px solid #D5D2C8', borderRadius: '10px', padding: '0.85rem 1rem' }}>
+                  <div
+                    aria-hidden="true"
+                    style={{
+                      width: 44, height: 44, borderRadius: '50%', flexShrink: 0,
+                      background: '#E2EFE6', color: '#143520', fontWeight: 700,
+                      display: 'flex', alignItems: 'center', justifyContent: 'center',
+                      backgroundImage: v.avatar_url ? `url(${v.avatar_url})` : undefined,
+                      backgroundSize: 'cover', backgroundPosition: 'center',
+                    }}
+                  >
+                    {!v.avatar_url && initials(v)}
+                  </div>
+                  <div className="student-info">
+                    <div style={{ fontWeight: 700 }}>{displayName(v)}</div>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
+                      {v.learner_type === 'client' ? 'Client' : v.role === 'customer' ? 'Student' : 'Member'}
+                      {' · '}last visited {formatVisit(v.last_visited_at)}
+                      {v.visit_count > 1 ? ` · ${v.visit_count} visits` : ''}
+                    </div>
+                  </div>
+                  <button
+                    className="btn btn-outline btn-sm student-action"
+                    onClick={() => void handleMessage(v)}
+                    disabled={messagingId === v.visitor_id}
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', borderColor: '#265336' }}
+                  >
+                    <MessageSquare size={14} />
+                    {messagingId === v.visitor_id ? 'Opening…' : 'Send message'}
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
     </div>
   );
