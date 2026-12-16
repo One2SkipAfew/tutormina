@@ -11,6 +11,7 @@ import Contact from './pages/Contact';
 import Terms from './pages/Terms';
 import Privacy from './pages/Privacy';
 import ProtectedRoute from './components/shared/ProtectedRoute';
+import InactivityLogout from './components/shared/InactivityLogout';
 import Directory from './pages/Directory';
 import DirectoryProfile from './pages/DirectoryProfile';
 import './index.css';
@@ -124,6 +125,7 @@ function App() {
     <AuthProvider>
       <NotificationProvider>
       <Router>
+        <InactivityLogout />
         <Suspense fallback={<RouteFallback />}>
         <Routes>
           {/* Public Pages */}

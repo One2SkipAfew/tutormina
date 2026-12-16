@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { holdSession } from '../lib/sessionKeepAlive';
 import type { ReactNode } from 'react';
 import { useRealtimeTranscript } from '../lib/useRealtimeTranscript';
 import { useFactChecker } from '../lib/useFactChecker';
@@ -36,6 +37,14 @@ export function AILivestreamProvider({ children }: { children: ReactNode }) {
   
   const transcript = useRealtimeTranscript();
   const factChecker = useFactChecker();
+
+  // A live recording involves no mouse or keyboard input, so tell the inactivity logout this person
+  // is still here; otherwise they could be signed out mid-session and lose the recording.
+  const recordingActive = transcript.isListening || transcript.isPaused;
+  useEffect(() => {
+    if (!recordingActive) return;
+    return holdSession('live-recording');
+  }, [recordingActive]);
 
   const [aiNotes, setAiNotes] = useState('');
   const [isGeneratingNotes, setIsGeneratingNotes] = useState(false);
