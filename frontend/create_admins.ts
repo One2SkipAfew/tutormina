@@ -1,39 +1,59 @@
+/**
+ * Creates admin accounts (email pre-confirmed, role "admin") using the Supabase service-role key.
+ *
+ * Nothing secret lives in this file: everything comes from the environment so it can be run
+ * against local or production without committing credentials.
+ *
+ *   SUPABASE_URL=https://<ref>.supabase.co \
+ *   SUPABASE_SERVICE_ROLE_KEY=<service role key> \
+ *   ADMIN_PASSWORD='<a strong, unique password>' \
+ *   ADMIN_EMAILS='you@example.com,other@example.com' \
+ *   npx tsx create_admins.ts
+ *
+ * Use a unique password per environment and change it after first login. Never reuse one that has
+ * ever been committed to a repository.
+ */
 import { createClient } from '@supabase/supabase-js';
 
-// Use local Supabase URL and Service Role Key (from frontend/.env.local or standard local values)
-// Service role key is required to bypass RLS and create users with a specific role directly.
-const SUPABASE_URL = process.argv[2] || 'http://127.0.0.1:55321';
-const SUPABASE_SERVICE_KEY = process.argv[3] || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU';
+function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (!value) {
+    console.error(`Missing required environment variable ${name}. See the header of this file.`);
+    process.exit(1);
+  }
+  return value;
+}
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+const supabaseUrl = requireEnv('SUPABASE_URL');
+const serviceRoleKey = requireEnv('SUPABASE_SERVICE_ROLE_KEY');
+const password = requireEnv('ADMIN_PASSWORD');
+const emails = requireEnv('ADMIN_EMAILS').split(',').map((e) => e.trim()).filter(Boolean);
 
-const ADMINS = [
-  { email: 'admin@fromb2c.africa', firstName: 'Admin', lastName: 'One' },
-  { email: 'kthubisi@fromb2c.africa', firstName: 'Kthubisi', lastName: 'FromB2C' },
-  { email: 'kmthubisi@gmail.com', firstName: 'Kmthubisi', lastName: 'Gmail' },
-];
+if (password.length < 12) {
+  console.error('ADMIN_PASSWORD must be at least 12 characters.');
+  process.exit(1);
+}
+
+const supabase = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
 
 async function createAdmins() {
-  console.log('Creating admin accounts...');
-  for (const admin of ADMINS) {
+  console.log(`Creating ${emails.length} admin account(s) on ${new URL(supabaseUrl).host}...`);
+  for (const email of emails) {
+    const local = email.split('@')[0];
     const { data, error } = await supabase.auth.admin.createUser({
-      email: admin.email,
-      password: 'TestAdmin1234!',
+      email,
+      password,
       email_confirm: true,
-      user_metadata: {
-        first_name: admin.firstName,
-        last_name: admin.lastName,
-        role: 'admin'
-      }
+      user_metadata: { first_name: local, last_name: 'Admin', role: 'admin' },
     });
 
     if (error) {
-      console.error(`Failed to create ${admin.email}:`, error.message);
+      console.error(`Failed to create ${email}:`, error.message);
     } else {
-      console.log(`Created ${admin.email} (ID: ${data.user.id})`);
+      console.log(`Created ${email} (ID: ${data.user.id})`);
     }
   }
-  console.log('Done!');
+  console.log('Done.');
 }
 
 createAdmins();

@@ -1,9 +1,20 @@
+/**
+ * Lists auth users and profiles, to sanity-check an environment. Uses the service-role key from
+ * the environment (never commit one):
+ *
+ *   SUPABASE_URL=http://127.0.0.1:55321 SUPABASE_SERVICE_ROLE_KEY=<key> npx tsx check_users.ts
+ */
 import { createClient } from '@supabase/supabase-js';
 
-const SUPABASE_URL = 'http://127.0.0.1:55321';
-const SUPABASE_SERVICE_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZS1kZW1vIiwicm9sZSI6InNlcnZpY2Vfcm9sZSIsImV4cCI6MTk4MzgxMjk5Nn0.EGIM96RAZx35lJzdJsyH-qQwv8Hdp7fsn3W0YpN81IU';
+const supabaseUrl = process.env.SUPABASE_URL;
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-const supabase = createClient(SUPABASE_URL, SUPABASE_SERVICE_KEY);
+if (!supabaseUrl || !serviceRoleKey) {
+  console.error('Set SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY. See the header of this file.');
+  process.exit(1);
+}
+
+const supabase = createClient(supabaseUrl, serviceRoleKey, { auth: { persistSession: false } });
 
 async function checkUsers() {
   const { data: users, error: err1 } = await supabase.auth.admin.listUsers();
