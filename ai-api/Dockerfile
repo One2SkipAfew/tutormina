@@ -20,7 +20,7 @@ COPY --chown=user:user requirements.txt .
 RUN pip install --no-cache-dir --user -r requirements.txt
 
 # Copy the application file
-COPY --chown=user:user main.py .
+COPY --chown=user:user main.py schools.py security.py ./
 
 # Expose the default port for Hugging Face Spaces
 EXPOSE 7860

@@ -15,6 +15,9 @@ import logging
 import tempfile
 import base64
 import smtplib
+import hmac
+import uuid
+from html import escape as html_escape
 from email.mime.text import MIMEText
 import websockets
 try:
@@ -31,9 +34,11 @@ from fastapi import (
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, Response
 from starlette.background import BackgroundTask
-from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
-from pydantic import BaseModel
+
+from pydantic import BaseModel, Field
 from dotenv import load_dotenv
+
+from security import Guard, read_upload, fetch_public_page
 
 # ---------------------------------------------------------------------------
 # Logging
@@ -92,18 +97,39 @@ RESEND_API_KEY = os.getenv("RESEND_API_KEY", "")
 if RESEND_API_KEY and resend:
     resend.api_key = RESEND_API_KEY
 
+# Which transport to use: "smtp" (local Supabase Inbucket/Mailpit) or "resend". Previously the
+# mere presence of RESEND_API_KEY forced Resend even in local dev, so emails to seeded test
+# accounts (e.g. @tutormina.example.com) were rejected upstream and never reached the local
+# mailbox. Dev now defaults to SMTP; set EMAIL_TRANSPORT=resend to test real delivery locally.
+EMAIL_TRANSPORT = (
+    os.getenv("EMAIL_TRANSPORT", "").strip().lower()
+    or ("smtp" if ENVIRONMENT == "development" else "resend")
+)
+
 # Origins — if you add/change the production domain, update ALLOWED_ORIGINS in ai-api's
 # deployment env (Hugging Face Space secrets) rather than relying on this fallback list.
 ALLOWED_ORIGINS = [
     o.strip()
     for o in os.getenv(
         "ALLOWED_ORIGINS",
-        "http://localhost:5173,http://localhost:3000,https://tutormina.netlify.app,https://tutormina.africa,https://www.tutormina.africa",
+        "http://localhost:5173,http://localhost:3000,https://tutormina.netlify.app,https://tutormina.africa,https://www.tutormina.africa,https://schools.tutormina.africa",
     ).split(",")
     if o.strip()
 ]
 
 MAX_LIVESTREAM_SECONDS = int(os.getenv("MAX_LIVESTREAM_SECONDS", "5400"))
+
+# Request-size limits. This runs on a small shared container: reading an unbounded upload or prompt
+# into memory is an easy way to take it down, and every extra token is billed by the LLM provider.
+MAX_TEXT_CHARS = int(os.getenv("MAX_TEXT_CHARS", "200000"))
+MAX_DOCUMENT_UPLOAD_MB = int(os.getenv("MAX_DOCUMENT_UPLOAD_MB", "25"))
+MAX_IMAGE_UPLOAD_MB = int(os.getenv("MAX_IMAGE_UPLOAD_MB", "10"))
+MAX_AUDIO_UPLOAD_MB = int(os.getenv("MAX_AUDIO_UPLOAD_MB", "200"))
+
+# Set REQUIRE_AUTH=false only as a temporary escape hatch (e.g. while rolling out a frontend that
+# doesn't yet send tokens). With it off, every AI and email endpoint is open to the internet.
+REQUIRE_AUTH = os.getenv("REQUIRE_AUTH", "true").strip().lower() != "false"
+IS_PRODUCTION = os.getenv("ENVIRONMENT", "development").strip().lower() == "production"
 
 # Upper bound on a single text-to-speech request. Generation time and output size scale with
 # input length, and this runs on a small shared container — an unbounded request can pin the
@@ -145,6 +171,12 @@ if SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY:
     except Exception as exc:
         logger.error("Failed to initialise Supabase client: %s", exc)
 
+logger.info(
+    "Email transport: %s%s",
+    EMAIL_TRANSPORT,
+    f" (SMTP {SMTP_HOST}:{SMTP_PORT})" if EMAIL_TRANSPORT != "resend" else f" (from {EMAIL_FROM})",
+)
+
 # ---------------------------------------------------------------------------
 # FastAPI App
 # ---------------------------------------------------------------------------
@@ -152,6 +184,10 @@ app = FastAPI(
     title="TutorMina AI API",
     description="AI services for the TutorMina LMS platform — powered by Groq (open-source models).",
     version="1.0.0",
+    # Don't publish an interactive map of every endpoint on the public internet.
+    docs_url=None if IS_PRODUCTION else "/docs",
+    redoc_url=None if IS_PRODUCTION else "/redoc",
+    openapi_url=None if IS_PRODUCTION else "/openapi.json",
 )
 
 app.add_middleware(
@@ -162,22 +198,21 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# --- Auth ---
-security = HTTPBearer(auto_error=False)
+# --- Auth & rate limiting (see security.py) ---
+guard = Guard(supabase, require_auth=REQUIRE_AUTH)
+if not REQUIRE_AUTH:
+    logger.warning("REQUIRE_AUTH=false: AI and email endpoints are NOT authenticated.")
 
+# Signed-in user or None. Handlers that need a user must check it (or use a limiter below).
+get_current_user = guard.optional_user
 
-def get_current_user(credentials: HTTPAuthorizationCredentials = Depends(security)):
-    """Extract and verify Supabase JWT token from Authorization header."""
-    if not credentials or not supabase:
-        return None
-    try:
-        token = credentials.credentials
-        user_response = supabase.auth.get_user(token)
-        if user_response and user_response.user:
-            return user_response.user
-    except Exception as exc:
-        logger.warning("Failed to authenticate user token: %s", exc)
-    return None
+# Per-user limits for signed-in endpoints; each one also requires a valid Supabase token.
+ai_text_limit = guard.limit("ai-text", 30, 60)       # LLM calls on text
+ai_heavy_limit = guard.limit("ai-heavy", 10, 60)     # file / image / audio / scraping
+tts_limit = guard.limit("tts", 20, 60)
+email_limit = guard.limit("email", 20, 3600)
+# The contact form is the one public endpoint: limit by client IP instead.
+contact_limit = guard.limit("contact", 5, 3600, anonymous=True)
 
 
 # ---------------------------------------------------------------------------
@@ -341,7 +376,7 @@ async def _call_groq_chunked(system_prompt: str, text: str, synthesis_prompt: st
 # Pydantic Models
 # ---------------------------------------------------------------------------
 class TextInput(BaseModel):
-    text: str
+    text: str = Field(max_length=MAX_TEXT_CHARS)
 
 
 class SummaryResponse(BaseModel):
@@ -366,30 +401,33 @@ class AudioResponse(BaseModel):
 
 
 class FactCheckRequest(BaseModel):
-    transcript: str
+    transcript: str = Field(max_length=MAX_TEXT_CHARS)
     claims: Optional[list] = None
     use_uploaded_resources: Optional[bool] = False
     resource_context: Optional[str] = None
 
 
 class ScrapeRequest(BaseModel):
-    url: str
+    url: str = Field(max_length=2048)
     summarise: Optional[bool] = False
 
 
 class TTSRequest(BaseModel):
-    text: str
+    text: str = Field(max_length=MAX_TEXT_CHARS)
     voice: Optional[str] = "en-US-JennyNeural"
 
 
 class ApplicationEmailInput(BaseModel):
-    to: str
-    subject: str
-    body: str
+    to: str = Field(max_length=254)
+    subject: str = Field(max_length=200)
+    body: str = Field(max_length=20000)
 
 
 class BookingEmailInput(BaseModel):
-    to: str
+    to: Optional[str] = None
+    # Profile id of the recipient. When given, the email address is resolved server-side with
+    # the service role, so delivery doesn't depend on the client having the address loaded.
+    recipient_profile_id: Optional[str] = None
     student_name: str
     provider_name: str
     provider_image: Optional[str] = None
@@ -410,7 +448,7 @@ class CronTickResult(BaseModel):
 
 
 class SessionSummaryRequest(BaseModel):
-    transcript: str
+    transcript: str = Field(max_length=MAX_TEXT_CHARS)
     ai_notes: Optional[str] = None
     fact_check_results: Optional[list] = None
     duration_seconds: Optional[int] = None
@@ -418,15 +456,15 @@ class SessionSummaryRequest(BaseModel):
 
 
 class LivestreamAINotesRequest(BaseModel):
-    transcript: str
+    transcript: str = Field(max_length=MAX_TEXT_CHARS)
     context: Optional[dict] = None
 
 
 class ContactEmailInput(BaseModel):
-    name: str
-    email: str
-    subject: str
-    message: str
+    name: str = Field(max_length=120)
+    email: str = Field(max_length=254)
+    subject: str = Field(max_length=200)
+    message: str = Field(max_length=5000)
 
 
 # ---------------------------------------------------------------------------
@@ -452,7 +490,7 @@ def health_check():
 # ---- Text Summarisation ----
 
 @app.post("/summarise-text", response_model=SummaryResponse)
-async def summarise_text(input: TextInput):
+async def summarise_text(input: TextInput, user=Depends(ai_text_limit)):
     """Summarise the given text using Groq."""
     system_prompt = (
         "You are an expert educational assistant. Summarise the provided text concisely. "
@@ -482,9 +520,9 @@ async def summarise_text(input: TextInput):
 # ---- File Summarisation ----
 
 @app.post("/summarise-file", response_model=InsightsResponse)
-async def summarise_file(file: UploadFile = File(...)):
+async def summarise_file(file: UploadFile = File(...), user=Depends(ai_heavy_limit)):
     """Upload a document (PDF, DOC, TXT) and get an AI-generated summary."""
-    file_bytes = await file.read()
+    file_bytes = await read_upload(file, MAX_DOCUMENT_UPLOAD_MB)
     filename = file.filename or "document"
 
     # Extract text based on file type
@@ -529,7 +567,7 @@ async def summarise_file(file: UploadFile = File(...)):
 # ---- Key Topic Extraction ----
 
 @app.post("/extract-key-topics", response_model=TopicsResponse)
-async def extract_key_topics(input: TextInput):
+async def extract_key_topics(input: TextInput, user=Depends(ai_text_limit)):
     """Extract key topics and concepts from the given text."""
     system_prompt = (
         "You are an expert at identifying key topics and concepts in educational content. "
@@ -556,7 +594,7 @@ async def extract_key_topics(input: TextInput):
 # ---- Generate Insights ----
 
 @app.post("/generate-insights", response_model=InsightsResponse)
-async def generate_insights(input: TextInput):
+async def generate_insights(input: TextInput, user=Depends(ai_text_limit)):
     """Analyse text and generate educational insights."""
     system_prompt = (
         "You are an expert educational analyst. Analyse the provided content and generate insights. "
@@ -584,38 +622,6 @@ async def generate_insights(input: TextInput):
         logger.exception("Insights generation error")
         raise HTTPException(status_code=503, detail=f"AI service error: {exc}")
 
-
-
-# ---- Generate Insights ----
-
-@app.post("/generate-insights", response_model=InsightsResponse)
-async def generate_insights(input: TextInput):
-    """Analyse text and generate educational insights."""
-    system_prompt = (
-        "You are an expert educational analyst. Analyse the provided content and generate insights. "
-        "Return a JSON object with:\n"
-        '  "summary": a concise analysis summary\n'
-        '  "insights": an array of 4-6 actionable insights\n'
-        '  "key_topics": an array of key topics\n'
-        "Return ONLY the JSON object."
-    )
-
-    try:
-        result = await _call_groq_chunked(system_prompt, input.text)
-        result = result.strip()
-        if result.startswith("```"):
-            result = result.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
-        data = json.loads(result)
-        return InsightsResponse(
-            summary=data.get("summary", ""),
-            insights=data.get("insights", []),
-            key_topics=data.get("key_topics", []),
-        )
-    except json.JSONDecodeError:
-        return InsightsResponse(summary=result, insights=[], key_topics=[])
-    except Exception as exc:
-        logger.exception("Insights generation error")
-        raise HTTPException(status_code=503, detail=f"AI service error: {exc}")
 
 
 # ---- PDF Parsing ----
@@ -650,12 +656,12 @@ def _extract_pdf_text(file_bytes: bytes) -> str:
 
 
 @app.post("/parse-pdf")
-async def parse_pdf(file: UploadFile = File(...)):
+async def parse_pdf(file: UploadFile = File(...), user=Depends(ai_heavy_limit)):
     """Extract text content from a PDF file."""
     if not file.filename or not file.filename.lower().endswith(".pdf"):
         raise HTTPException(status_code=400, detail="File must be a PDF.")
 
-    file_bytes = await file.read()
+    file_bytes = await read_upload(file, MAX_DOCUMENT_UPLOAD_MB)
     text = _extract_pdf_text(file_bytes)
 
     if not text.strip():
@@ -672,12 +678,12 @@ async def parse_pdf(file: UploadFile = File(...)):
 # ---- Image Scanning / OCR via Groq Vision ----
 
 @app.post("/extract-image")
-async def extract_image_text(file: UploadFile = File(...)):
+async def extract_image_text(file: UploadFile = File(...), user=Depends(ai_heavy_limit)):
     """Scan an image and extract text using Groq's vision model."""
     if not groq_client:
         raise HTTPException(status_code=503, detail="AI service not configured.")
 
-    file_bytes = await file.read()
+    file_bytes = await read_upload(file, MAX_IMAGE_UPLOAD_MB)
     mime_type = file.content_type or "image/png"
     data_url = f"data:{mime_type};base64,{base64.b64encode(file_bytes).decode()}"
 
@@ -716,21 +722,15 @@ async def extract_image_text(file: UploadFile = File(...)):
 # ---- URL Scraping ----
 
 @app.post("/scrape-url")
-async def scrape_url(request: ScrapeRequest):
+async def scrape_url(request: ScrapeRequest, user=Depends(ai_heavy_limit)):
     """Scrape a URL, extract text, and optionally summarise."""
-    import httpx
     from bs4 import BeautifulSoup
 
-    try:
-        async with httpx.AsyncClient(follow_redirects=True, timeout=15.0) as client:
-            resp = await client.get(request.url, headers={
-                "User-Agent": "Mozilla/5.0 (TutorMina Educational Platform)"
-            })
-            resp.raise_for_status()
-    except Exception as exc:
-        raise HTTPException(status_code=502, detail=f"Could not fetch URL: {exc}")
+    # Never fetch arbitrary URLs directly: that would let a caller point this server at its own
+    # network (cloud metadata, localhost, internal services). See security.fetch_public_page.
+    _final_url, page_html = await fetch_public_page(request.url)
 
-    soup = BeautifulSoup(resp.text, "html.parser")
+    soup = BeautifulSoup(page_html, "html.parser")
 
     # Remove scripts, styles, nav, footer
     for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
@@ -768,9 +768,9 @@ async def scrape_url(request: ScrapeRequest):
 # ---- Speech-to-Text (Audio Upload) ----
 
 @app.post("/speech-to-text")
-async def speech_to_text(file: UploadFile = File(...)):
+async def speech_to_text(file: UploadFile = File(...), user=Depends(ai_heavy_limit)):
     """Transcribe audio using AssemblyAI for large files, falling back to Groq."""
-    file_bytes = await file.read()
+    file_bytes = await read_upload(file, MAX_AUDIO_UPLOAD_MB)
 
     if ASSEMBLYAI_API_KEY and aai:
         try:
@@ -802,7 +802,7 @@ async def speech_to_text(file: UploadFile = File(...)):
 # ---- Text-to-Speech ----
 
 @app.post("/text-to-speech")
-async def text_to_speech(payload: TTSRequest):
+async def text_to_speech(payload: TTSRequest, user=Depends(tts_limit)):
     """Convert text to speech using edge-tts (free, high quality)."""
     if not payload.text.strip():
         raise HTTPException(status_code=400, detail="Text is empty.")
@@ -838,9 +838,9 @@ async def text_to_speech(payload: TTSRequest):
 # ---- Audio Processing (Transcribe + Summarise) ----
 
 @app.post("/process-audio", response_model=AudioResponse)
-async def process_audio(file: UploadFile = File(...), user=Depends(get_current_user)):
+async def process_audio(file: UploadFile = File(...), user=Depends(ai_heavy_limit)):
     """Process an audio/video recording: transcribe and summarise."""
-    file_bytes = await file.read()
+    file_bytes = await read_upload(file, MAX_AUDIO_UPLOAD_MB)
 
     transcript_result = ""
     if ASSEMBLYAI_API_KEY and aai:
@@ -890,7 +890,7 @@ async def process_audio(file: UploadFile = File(...), user=Depends(get_current_u
 # ---- Fact-Checking Pipeline (matching RelaxnTakeNotes pattern) ----
 
 @app.post("/fact-check")
-async def fact_check(payload: FactCheckRequest, user=Depends(get_current_user)):
+async def fact_check(payload: FactCheckRequest, user=Depends(ai_text_limit)):
     """Verify factual claims using web search (Serper) + Groq evaluation.
 
     Pipeline:
@@ -1038,7 +1038,7 @@ async def _detect_claims(transcript: str) -> list[dict]:
 # ---- Session Summary (Post-Session) ----
 
 @app.post("/summarise-session")
-async def summarise_session(payload: SessionSummaryRequest):
+async def summarise_session(payload: SessionSummaryRequest, user=Depends(ai_text_limit)):
     """Generate a comprehensive post-session summary with insights and action items."""
     system_prompt = (
         "You are an expert educational session analyst. Generate a comprehensive meeting package "
@@ -1087,7 +1087,7 @@ async def summarise_session(payload: SessionSummaryRequest):
 # ---- LiveStream AI Notes ----
 
 @app.post("/livestream/ai-notes")
-async def generate_livestream_notes(payload: LivestreamAINotesRequest):
+async def generate_livestream_notes(payload: LivestreamAINotesRequest, user=Depends(ai_text_limit)):
     """Generate real-time AI notes from a live transcript."""
     if not payload.transcript.strip():
         raise HTTPException(status_code=400, detail="Transcript is empty.")
@@ -1338,6 +1338,22 @@ async def provision_video_room(payload: VideoRoomProvisionRequest, user=Depends(
     return video_room
 
 
+# ---- TutorMina Schools (live classes reuse the Daily.co helpers above) ----
+
+import schools as _schools  # noqa: E402
+
+_schools.register(
+    app,
+    get_supabase=lambda: supabase,
+    get_current_user=get_current_user,
+    create_daily_room=_create_daily_room,
+    create_meeting_token=_create_meeting_token,
+    supabase_url=SUPABASE_URL,
+    supabase_service_key=SUPABASE_SERVICE_ROLE_KEY,
+    send_email=lambda to, subject, html, reply_to=None: _send_email(to, subject, html, reply_to=reply_to),
+)
+
+
 # ---- Cron (Supabase pg_cron -> /cron/tick, every ~10 min) ----
 
 @app.post("/cron/tick", response_model=CronTickResult)
@@ -1345,7 +1361,7 @@ async def cron_tick(request: Request):
     """Keeps this Space warm (fixing the cold-start "failed to fetch" AI errors) and sends
     upcoming-session reminder emails. Called by Supabase pg_cron — see
     00030_booking_reminders_cron.sql."""
-    if not CRON_SECRET or request.headers.get("X-Cron-Secret") != CRON_SECRET:
+    if not CRON_SECRET or not hmac.compare_digest(request.headers.get("X-Cron-Secret", ""), CRON_SECRET):
         raise HTTPException(status_code=401, detail="Invalid cron secret.")
 
     if not supabase:
@@ -1388,15 +1404,7 @@ async def cron_tick(request: Request):
         html = _build_booking_email_html(input_data)
         subject = "⏰ Reminder: your session is coming up"
         try:
-            if RESEND_API_KEY and resend:
-                resend.Emails.send({"from": EMAIL_FROM, "to": input_data.to, "subject": subject, "html": html})
-            else:
-                message = MIMEText(html, "html")
-                message["Subject"] = subject
-                message["From"] = EMAIL_FROM
-                message["To"] = input_data.to
-                with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=5) as server:
-                    server.send_message(message)
+            _send_email(input_data.to, subject, html)
             supabase.table("bookings").update({"reminder_sent_at": now.isoformat()}).eq("id", booking["id"]).execute()
             sent += 1
         except Exception:
@@ -1407,26 +1415,96 @@ async def cron_tick(request: Request):
 
 # ---- Email (Existing feature) ----
 
-@app.post("/send-application-email")
-async def send_application_email(input: ApplicationEmailInput):
-    """Send a professional-application status email."""
+def _send_email(to: str, subject: str, html: str, reply_to: Optional[str] = None) -> None:
+    """Single choke point for outbound email. Raises on failure so callers can surface it."""
+    # Defence in depth against header injection and multi-recipient tricks, whatever the caller did.
+    subject = re.sub(r"[\r\n]+", " ", subject or "").strip()[:200]
+    to = (to or "").strip()
+    if not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", to):
+        raise ValueError("Invalid recipient address")
+    if reply_to:
+        reply_to = reply_to.strip()
+        if not re.fullmatch(r"[^@\s,;<>]+@[^@\s,;<>]+\.[^@\s,;<>]+", reply_to):
+            reply_to = None
+    if EMAIL_TRANSPORT == "resend":
+        if not (RESEND_API_KEY and resend):
+            raise RuntimeError("EMAIL_TRANSPORT=resend but RESEND_API_KEY / resend package is missing")
+        payload = {"from": EMAIL_FROM, "to": to, "subject": subject, "html": html}
+        if reply_to:
+            payload["reply_to"] = reply_to
+        result = resend.Emails.send(payload)
+        logger.info("Email sent via Resend to %s (%s): %s", to, subject, result)
+        return
+
+    # Local SMTP (Supabase Inbucket/Mailpit in development)
+    message = MIMEText(html, "html")
+    message["Subject"] = subject
+    message["From"] = EMAIL_FROM
+    message["To"] = to
+    if reply_to:
+        message.add_header("Reply-To", reply_to)
+    with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=5) as server:
+        server.send_message(message)
+    logger.info("Email sent via SMTP %s:%s to %s (%s)", SMTP_HOST, SMTP_PORT, to, subject)
+
+
+def _resolve_profile_email(profile_id: str) -> Optional[str]:
+    """Look up a user's email with the service role: profiles.email first, then auth.users."""
+    if not supabase:
+        return None
     try:
-        if RESEND_API_KEY and resend:
-            # Use Resend API for production
-            resend.Emails.send({
-                "from": EMAIL_FROM,
-                "to": input.to,
-                "subject": input.subject,
-                "html": input.body,
-            })
-        else:
-            # Fallback to local SMTP (Inbucket for development)
-            message = MIMEText(input.body, "html")
-            message["Subject"] = input.subject
-            message["From"] = EMAIL_FROM
-            message["To"] = input.to
-            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=5) as server:
-                server.send_message(message)
+        res = supabase.table("profiles").select("email").eq("id", profile_id).limit(1).execute()
+        if res.data and res.data[0].get("email"):
+            return res.data[0]["email"]
+    except Exception:
+        logger.exception("Failed to look up profile email for %s", profile_id)
+    try:
+        user = supabase.auth.admin.get_user_by_id(profile_id)
+        return getattr(getattr(user, "user", None), "email", None)
+    except Exception:
+        logger.exception("Failed to look up auth email for %s", profile_id)
+    return None
+
+
+def _is_admin(user) -> bool:
+    if not supabase or user is None:
+        return False
+    try:
+        res = supabase.table("profiles").select("role").eq("id", user.id).limit(1).execute()
+        return bool(res.data) and res.data[0].get("role") == "admin"
+    except Exception:
+        logger.exception("Admin lookup failed")
+        return False
+
+
+def _share_booking(user_id: str, other_id: str) -> bool:
+    """True if the two people have at least one booking together (either direction)."""
+    if not supabase:
+        return False
+    try:
+        uuid.UUID(other_id)  # also keeps the filter below free of injected syntax
+        res = (
+            supabase.table("bookings").select("id")
+            .or_(f"and(customer_id.eq.{user_id},provider_id.eq.{other_id}),and(customer_id.eq.{other_id},provider_id.eq.{user_id})")
+            .limit(1).execute()
+        )
+        return bool(res.data)
+    except Exception:
+        return False
+
+
+@app.post("/send-application-email")
+async def send_application_email(input: ApplicationEmailInput, user=Depends(email_limit)):
+    """Send a professional-application status email.
+
+    Callers: an applicant emailing themselves a receipt, or an admin notifying an applicant of a
+    decision. Anything else would make this an open relay for arbitrary mail from our domain."""
+    if REQUIRE_AUTH and not (
+        (getattr(user, "email", "") or "").lower() == input.to.strip().lower() or _is_admin(user)
+    ):
+        raise HTTPException(status_code=403, detail="You can only send this email to yourself.")
+    try:
+        _send_email(input.to, input.subject, input.body)
     except Exception as exc:
         logger.exception("Failed to send email")
         raise HTTPException(status_code=502, detail=f"Could not send email: {exc}") from exc
@@ -1593,8 +1671,19 @@ def _build_booking_email_html(data: BookingEmailInput) -> str:
 
 
 @app.post("/send-booking-email")
-async def send_booking_email(input: BookingEmailInput):
-    """Send a beautifully branded booking-related email (request, confirmation, or reminder)."""
+async def send_booking_email(input: BookingEmailInput, user=Depends(email_limit)):
+    """Send a beautifully branded booking-related email (request, confirmation, or reminder).
+
+    The recipient must be the caller, or someone the caller has a booking with. Otherwise any
+    signed-in user could send branded mail to arbitrary people."""
+    if REQUIRE_AUTH:
+        if input.recipient_profile_id:
+            allowed = input.recipient_profile_id == user.id or _share_booking(user.id, input.recipient_profile_id)
+        else:
+            allowed = (input.to or "").strip().lower() == (getattr(user, "email", "") or "").lower()
+        if not allowed:
+            raise HTTPException(status_code=403, detail="You can't send an email to that recipient.")
+
     html = _build_booking_email_html(input)
     is_intro = input.booking_type == "intro_call"
     session_word = "Intro call" if is_intro else "Session"
@@ -1610,23 +1699,19 @@ async def send_booking_email(input: BookingEmailInput):
         emoji = "☕" if is_intro else "🎉"
         subject = f"{emoji} {session_word} booked with {input.provider_name}"
 
+    # When a profile id is given its address is resolved server-side and the client-supplied
+    # `to` is ignored, so it can't be used to redirect the email elsewhere.
+    recipient = input.to
+    if input.recipient_profile_id:
+        recipient = _resolve_profile_email(input.recipient_profile_id)
+    if not recipient:
+        logger.error("Booking email has no recipient (audience=%s, profile=%s)", input.audience, input.recipient_profile_id)
+        raise HTTPException(status_code=422, detail="No recipient email could be determined")
+
     try:
-        if RESEND_API_KEY and resend:
-            resend.Emails.send({
-                "from": EMAIL_FROM,
-                "to": input.to,
-                "subject": subject,
-                "html": html,
-            })
-        else:
-            message = MIMEText(html, "html")
-            message["Subject"] = subject
-            message["From"] = EMAIL_FROM
-            message["To"] = input.to
-            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=5) as server:
-                server.send_message(message)
+        _send_email(recipient, subject, html)
     except Exception as exc:
-        logger.exception("Failed to send booking email")
+        logger.exception("Failed to send booking email to %s", recipient)
         raise HTTPException(status_code=502, detail=f"Could not send email: {exc}") from exc
 
     return {"status": "sent", "subject": subject}
@@ -1635,39 +1720,25 @@ async def send_booking_email(input: BookingEmailInput):
 # ---- Contact Us Email ----
 
 @app.post("/contact-us")
-async def send_contact_email(input: ContactEmailInput):
-    """Send a contact form submission to the admin."""
+async def send_contact_email(input: ContactEmailInput, _limited=Depends(contact_limit)):
+    """Send a contact form submission to the admin. Public, so rate limited per IP, and every field
+    is HTML-escaped: it is rendered in the admin's mail client."""
     html = f"""
     <html>
     <body>
       <h2>New Contact Form Submission</h2>
-      <p><strong>Name:</strong> {input.name}</p>
-      <p><strong>Email:</strong> {input.email}</p>
-      <p><strong>Subject:</strong> {input.subject}</p>
+      <p><strong>Name:</strong> {html_escape(input.name)}</p>
+      <p><strong>Email:</strong> {html_escape(input.email)}</p>
+      <p><strong>Subject:</strong> {html_escape(input.subject)}</p>
       <p><strong>Message:</strong></p>
-      <p style="white-space: pre-wrap;">{input.message}</p>
+      <p style="white-space: pre-wrap;">{html_escape(input.message)}</p>
     </body>
     </html>
     """
     
     admin_email = "admin@fromb2c.africa"
     try:
-        if RESEND_API_KEY and resend:
-            resend.Emails.send({
-                "from": EMAIL_FROM,
-                "to": admin_email,
-                "reply_to": input.email,
-                "subject": f"Contact Form: {input.subject}",
-                "html": html,
-            })
-        else:
-            message = MIMEText(html, "html")
-            message["Subject"] = f"Contact Form: {input.subject}"
-            message["From"] = EMAIL_FROM
-            message["To"] = admin_email
-            message.add_header("Reply-To", input.email)
-            with smtplib.SMTP(SMTP_HOST, SMTP_PORT, timeout=5) as server:
-                server.send_message(message)
+        _send_email(admin_email, f"Contact Form: {input.subject}", html, reply_to=input.email)
     except Exception as exc:
         logger.exception("Failed to send contact email")
         raise HTTPException(status_code=502, detail=f"Could not send email: {exc}") from exc
@@ -1684,6 +1755,11 @@ async def websocket_livestream(websocket: WebSocket):
     Proxies raw audio bytes from the client to Deepgram's streaming API,
     and forwards the JSON transcription results back to the client.
     """
+    # Authenticate *before* accepting: an unauthenticated caller must not be able to open a stream
+    # that is billed to our Deepgram account.
+    if not guard.authenticate_websocket(websocket):
+        await websocket.close(code=4401)
+        return
     await websocket.accept()
     if not DEEPGRAM_API_KEY:
         logger.error("DEEPGRAM_API_KEY not configured. Cannot start livestream.")
@@ -1734,10 +1810,13 @@ async def websocket_livestream(websocket: WebSocket):
                 except Exception as e:
                     logger.warning(f"Error reading from Deepgram websocket: {e}")
 
-            await asyncio.gather(
-                receive_from_client(),
-                receive_from_deepgram()
+            # Hard cap on stream length so a forgotten browser tab can't bill Deepgram indefinitely.
+            await asyncio.wait_for(
+                asyncio.gather(receive_from_client(), receive_from_deepgram()),
+                timeout=MAX_LIVESTREAM_SECONDS,
             )
+    except asyncio.TimeoutError:
+        logger.info("Livestream reached the %ss limit and was closed.", MAX_LIVESTREAM_SECONDS)
     except Exception as e:
         logger.error(f"Failed to connect to Deepgram: {e}")
     finally:
