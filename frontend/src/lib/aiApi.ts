@@ -5,6 +5,8 @@
  * Points to HuggingFace Space in production, localhost:8000 in development.
  */
 
+import { supabase } from './supabaseClient';
+
 const getAiApiBaseUrl = (): string => {
   // Explicit env var takes precedence
   if (import.meta.env.VITE_AI_API_URL) return import.meta.env.VITE_AI_API_URL;
@@ -33,6 +35,23 @@ export const getWsUrl = (path: string = '/ws/livestream'): string => {
   const host = base.replace(/^https?:\/\//, '');
   return `${wsProtocol}://${host}${path}`;
 };
+
+/**
+ * The AI API only serves signed-in users (it fronts paid AI services and an email sender), so every
+ * call must carry the user's Supabase access token. Returns {} when signed out, in which case the
+ * API answers 401 and the caller can show a sensible message.
+ */
+export async function getAuthHeaders(): Promise<Record<string, string>> {
+  const { data: { session } } = await supabase.auth.getSession();
+  return session ? { Authorization: `Bearer ${session.access_token}` } : {};
+}
+
+/** WebSockets can't send headers from a browser, so the token travels in the query string. */
+export async function getAuthenticatedWsUrl(path: string = '/ws/livestream'): Promise<string> {
+  const { data: { session } } = await supabase.auth.getSession();
+  const token = session ? `?token=${encodeURIComponent(session.access_token)}` : '';
+  return `${getWsUrl(path)}${token}`;
+}
 
 // ---- Types ----
 
@@ -127,6 +146,11 @@ async function fetchWithTimeout(url: string, options?: RequestInit): Promise<Res
 
 async function aiApiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const url = `${AI_API_BASE}${path}`;
+  // Merge rather than replace: callers pass their own Content-Type (never for FormData, where the
+  // browser must set the multipart boundary itself).
+  const headers = new Headers(options?.headers);
+  for (const [name, value] of Object.entries(await getAuthHeaders())) headers.set(name, value);
+  options = { ...options, headers };
 
   let response: Response;
   try {
@@ -227,7 +251,7 @@ export async function textToSpeech(text: string, voice?: string): Promise<string
   const url = `${AI_API_BASE}/text-to-speech`;
   const response = await fetch(url, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
     body: JSON.stringify({ text, voice }),
   });
   if (!response.ok) throw new Error('Text-to-speech failed');

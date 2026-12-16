@@ -1,8 +1,8 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabaseClient';
-import { getZoneColor } from '../../types/lms';
-import type { StudentType } from '../../types/lms';
+import { getZoneColor, getProviderAudienceLabel } from '../../types/lms';
+import type { LearnerType, StudentType } from '../../types/lms';
 import { getProviderDetails, saveProviderDetails, uploadProfessionalPhoto, uploadAvatar, uploadProviderQualifications } from '../../lib/vetting';
 import { getStudentDetails, saveStudentDetails, uploadStudentDocument, extractDocumentInsights, getStudentTypeLabels } from '../../lib/studentDetails';
 import { useModal, useToast } from '../../contexts/NotificationContext';
@@ -37,7 +37,8 @@ export default function ProfileEditor() {
   const [socialLinks, setSocialLinks] = useState<SocialValues>(EMPTY_SOCIAL_VALUES);
   const handleSocialChange = (key: SocialKey, value: string) => setSocialLinks((prev) => ({ ...prev, [key]: value }));
 
-  // Student "About You" (customer role)
+  // Student/Client "About You" (customer role)
+  const [learnerType, setLearnerType] = useState<LearnerType>('student');
   const [studentType, setStudentType] = useState<StudentType | ''>('');
   const [age, setAge] = useState('');
   const [schoolName, setSchoolName] = useState('');
@@ -73,7 +74,10 @@ export default function ProfileEditor() {
     if (profile) {
       setFirstName(profile.first_name);
       setLastName(profile.last_name);
-      if (!isProvider) setAvatarUrl(profile.avatar_url);
+      if (!isProvider) {
+        setAvatarUrl(profile.avatar_url);
+        setLearnerType(profile.learner_type === 'client' ? 'client' : 'student');
+      }
     }
   }, [profile, isProvider]);
 
@@ -244,10 +248,30 @@ export default function ProfileEditor() {
     const finalSubjects = subjectDraftTrimmed && !subjects.includes(subjectDraftTrimmed) ? [...subjects, subjectDraftTrimmed] : subjects;
 
     try {
-      const { error: profileErr } = await supabase
+      const baseProfileUpdates: Record<string, unknown> = {
+        first_name: firstName,
+        last_name: lastName,
+        updated_at: new Date().toISOString(),
+      };
+      const profileUpdates: Record<string, unknown> =
+        role === 'customer'
+          ? { ...baseProfileUpdates, learner_type: learnerType }
+          : baseProfileUpdates;
+
+      let { error: profileErr } = await supabase
         .from('profiles')
-        .update({ first_name: firstName, last_name: lastName, updated_at: new Date().toISOString() })
+        .update(profileUpdates)
         .eq('id', profile.id);
+
+      // Rollout safety: if the frontend deploys moments before migration 00041 runs,
+      // fall back to updating name/timestamp so existing users are never blocked.
+      if (profileErr && role === 'customer' && profileErr.message?.includes('learner_type')) {
+        const retry = await supabase
+          .from('profiles')
+          .update(baseProfileUpdates)
+          .eq('id', profile.id);
+        profileErr = retry.error;
+      }
 
       if (profileErr) throw profileErr;
 
@@ -386,7 +410,7 @@ export default function ProfileEditor() {
               {profile?.first_name} {profile?.last_name}
             </h2>
             <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)' }}>
-              {profile?.email} • {role === 'tutor' ? '🎓 Tutor' : role === 'coach' ? '🤝 Coach' : role === 'admin' ? '🛡️ Admin' : '📖 Student'}
+              {profile?.email} • {role === 'tutor' ? '🎓 Tutor' : role === 'coach' ? '🤝 Coach' : role === 'admin' ? '🛡️ Admin' : learnerType === 'client' ? '🎯 Client' : '📖 Student'}
             </p>
           </div>
           <label className="btn btn-outline" style={{ cursor: 'pointer', fontSize: '0.85rem' }}>
@@ -433,6 +457,32 @@ export default function ProfileEditor() {
               We'll email confirmation links to both addresses — your email only changes once you confirm.
             </p>
           </div>
+          {role === 'customer' && (
+            <div style={{ marginTop: '1rem', maxWidth: '600px' }}>
+              <label style={labelStyle}>Session Focus</label>
+              <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                {([
+                  ['student', '📚 Tutoring Sessions (Student)'],
+                  ['client', '🎯 Coaching Sessions (Client)'],
+                ] as [LearnerType, string][]).map(([value, label]) => (
+                  <button
+                    key={value}
+                    type="button"
+                    onClick={() => setLearnerType(value)}
+                    style={{
+                      padding: '0.55rem 0.9rem', borderRadius: '20px', fontSize: '0.85rem', cursor: 'pointer', fontFamily: 'inherit',
+                      border: learnerType === value ? `1.5px solid ${zoneColor}` : '1.5px solid #e2e8f0',
+                      background: learnerType === value ? zoneColor : '#fff',
+                      color: learnerType === value ? '#fff' : '#334155',
+                      fontWeight: learnerType === value ? 600 : 500,
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -449,7 +499,7 @@ export default function ProfileEditor() {
                 <textarea
                   value={bio}
                   onChange={e => setBio(e.target.value)}
-                  placeholder="Tell students about your experience, teaching style, and specializations in detail..."
+                  placeholder={`Tell ${getProviderAudienceLabel(role, true).toLowerCase()} about your experience, ${role === 'coach' ? 'coaching' : 'teaching'} style, and specializations in detail...`}
                   rows={4}
                   style={{ ...inputStyle, resize: 'vertical', minHeight: '100px' }}
                 />
@@ -559,7 +609,7 @@ export default function ProfileEditor() {
             </div>
             <div className="content-panel-body" style={{ maxWidth: '600px' }}>
               <p style={{ fontSize: '0.85rem', color: 'var(--color-text-muted)', marginTop: 0, marginBottom: '1.25rem' }}>
-                Add your handle or paste a profile link. These appear as icons on your directory profile card so students can get to know you.
+                Add your handle or paste a profile link. These appear as icons on your directory profile card so {getProviderAudienceLabel(role, true).toLowerCase()} can get to know you.
               </p>
               <SocialLinksFields values={socialLinks} onChange={handleSocialChange} />
             </div>

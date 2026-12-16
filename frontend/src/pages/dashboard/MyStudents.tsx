@@ -104,10 +104,7 @@ export default function MyStudents() {
           ) : (
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
               {students.map((s) => (
-                <div key={s.id} style={{
-                  display: 'flex', alignItems: 'center', gap: '1rem', padding: '0.85rem 0.5rem',
-                  borderBottom: '1px solid rgba(0,0,0,0.06)',
-                }}>
+                <div key={s.id} className="student-row">
                   <div style={{
                     width: '40px', height: '40px', borderRadius: '50%', background: `${zoneColor}15`, color: zoneColor,
                     display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 700, flexShrink: 0,
@@ -116,19 +113,18 @@ export default function MyStudents() {
                   }}>
                     {!s.avatar_url && `${s.first_name[0]}${s.last_name[0]}`}
                   </div>
-                  <div style={{ flex: 1 }}>
+                  <div className="student-info">
                     <div style={{ fontWeight: 600 }}>{s.first_name} {s.last_name}</div>
                     <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>{s.email}</div>
                   </div>
-                  <div style={{ textAlign: 'right', fontSize: '0.8rem', color: 'var(--color-text-muted)' }}>
+                  <div className="student-meta">
                     <div>{s.session_count} session{s.session_count === 1 ? '' : 's'}</div>
                     {s.upcoming_session_date && (
                       <div>Next: {new Date(s.upcoming_session_date).toLocaleDateString()}</div>
                     )}
                   </div>
                   <button
-                    className="btn btn-outline btn-sm"
-                    style={{ flexShrink: 0 }}
+                    className="btn btn-outline btn-sm student-action"
                     onClick={() => setAccessTarget(s)}
                   >
                     Manage access

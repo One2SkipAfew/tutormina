@@ -746,3 +746,9 @@
     gap: 8px;
   }
 }
+
+/* Touch devices: the small action buttons (Generate, Check Claims, ...) were 24px tall. */
+@media (hover: none) and (pointer: coarse) {
+  .ls-btn { min-height: 40px; }
+  .ls-btn-sm { min-height: 36px; padding: 6px 12px; }
+}

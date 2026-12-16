@@ -1,38 +1,78 @@
 import { useState } from 'react';
-import { useNavigate, Link } from 'react-router-dom';
+import { useNavigate, Link, Navigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
 import { Eye, EyeOff } from 'lucide-react';
-import { useModal } from '../contexts/NotificationContext';
+import { useModal, useToast } from '../contexts/NotificationContext';
+import { useAuth } from '../contexts/AuthContext';
+
+function getSafeRedirect(raw: string | null): string {
+  if (raw && raw.startsWith('/') && !raw.startsWith('//')) {
+    return raw;
+  }
+  return '/dashboard';
+}
 
 export default function Login() {
+  const { session } = useAuth();
+  const [searchParams] = useSearchParams();
+  const redirectTarget = getSafeRedirect(searchParams.get('redirect'));
   const [showPassword, setShowPassword] = useState(false);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const { showModal } = useModal();
+  const { showToast } = useToast();
   const navigate = useNavigate();
 
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
 
+    const trimmedEmail = email.trim();
     const { error } = await supabase.auth.signInWithPassword({
-      email,
+      email: trimmedEmail,
       password,
     });
 
     if (error) {
-      showModal({
-        type: 'error',
-        title: 'Login Failed',
-        message: error.message === 'Invalid login credentials' ? 'The email or password you entered is incorrect. Please try again.' : error.message,
-        buttons: [
-          { label: 'Try Again', variant: 'outline', onClick: 'dismiss' },
-          { label: 'Forgot Password?', variant: 'primary', onClick: () => navigate('/forgot-password') },
-        ],
-      });
+      if (error.message.toLowerCase().includes('email not confirmed')) {
+        showModal({
+          type: 'warning',
+          title: 'Email Not Confirmed',
+          message: `Your email address (${trimmedEmail}) hasn't been confirmed yet. Please check your inbox and spam folder, or resend the confirmation link.`,
+          buttons: [
+            { label: 'Dismiss', variant: 'outline', onClick: 'dismiss' },
+            {
+              label: 'Resend Confirmation Email',
+              variant: 'primary',
+              onClick: async () => {
+                const { error: resendErr } = await supabase.auth.resend({
+                  type: 'signup',
+                  email: trimmedEmail,
+                  options: { emailRedirectTo: `${window.location.origin}${redirectTarget}` },
+                });
+                if (resendErr) {
+                  showToast('error', resendErr.message);
+                } else {
+                  showToast('success', `Confirmation link resent to ${trimmedEmail}.`);
+                }
+              },
+            },
+          ],
+        });
+      } else {
+        showModal({
+          type: 'error',
+          title: 'Login Failed',
+          message: error.message === 'Invalid login credentials' ? 'The email or password you entered is incorrect. Please try again.' : error.message,
+          buttons: [
+            { label: 'Try Again', variant: 'outline', onClick: 'dismiss' },
+            { label: 'Forgot Password?', variant: 'primary', onClick: () => navigate('/forgot-password') },
+          ],
+        });
+      }
     } else {
-      navigate('/dashboard');
+      navigate(redirectTarget, { replace: true });
     }
     setLoading(false);
   };
@@ -42,7 +82,7 @@ export default function Login() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
       options: {
-        redirectTo: `${window.location.origin}/dashboard`,
+        redirectTo: `${window.location.origin}${redirectTarget}`,
       },
     });
     if (error) {
@@ -51,12 +91,22 @@ export default function Login() {
     }
   };
 
+  if (session) {
+    return <Navigate to={redirectTarget} replace />;
+  }
+
   return (
-    <div className="container animate-fade-in" style={{ paddingTop: '3rem', maxWidth: '500px' }}>
+    <div className="container animate-fade-in" style={{ paddingTop: '3rem', paddingBottom: '3rem', maxWidth: '480px' }}>
       <div className="glass-card">
-        <h2 style={{ textAlign: 'center', marginBottom: '2rem', color: 'var(--color-olive-dark)' }}>
-          Welcome Back to TutorMina
-        </h2>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', marginBottom: '1.75rem' }}>
+          <img src="/logo.png?v=2" alt="TutorMina Logo" style={{ width: '52px', height: '52px', objectFit: 'contain', marginBottom: '0.75rem' }} />
+          <h2 style={{ marginBottom: '0.25rem', color: 'var(--color-text-main)' }}>
+            Welcome Back to TutorMina
+          </h2>
+          <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--color-text-muted)' }}>
+            Sign in to access your workspace
+          </p>
+        </div>
         
 
 
@@ -156,7 +206,7 @@ export default function Login() {
         </form>
 
         <p style={{ textAlign: 'center', marginTop: '2rem', color: 'var(--color-text-muted)' }}>
-          Don't have an account? <Link to="/register" style={{ color: 'var(--color-spring-dark)', fontWeight: 600 }}>Register here</Link>
+          Don't have an account? <Link to={searchParams.get('redirect') ? `/register?redirect=${encodeURIComponent(redirectTarget)}` : '/register'} style={{ color: 'var(--color-spring-dark)', fontWeight: 600 }}>Register here</Link>
         </p>
       </div>
     </div>

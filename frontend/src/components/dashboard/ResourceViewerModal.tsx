@@ -3,6 +3,7 @@ import type { SharedFile } from '../../types/lms';
 import { formatFileSize } from '../../types/lms';
 import { downloadFile, updateFile } from '../../lib/sharedDrive';
 import { summariseFile, generateInsights } from '../../lib/aiApi';
+import { useToast } from '../../contexts/NotificationContext';
 import {
   X,
   Download,
@@ -51,7 +52,7 @@ export default function ResourceViewerModal({
   const [activeTab, setActiveTab] = useState<'content' | 'ai' | 'transcript'>('content');
   const [summarising, setSummarising] = useState(false);
   const [extracting, setExtracting] = useState(false);
-  const [downloading, setDownloading] = useState(false);
+  const { showToast } = useToast();
   const [textContent, setTextContent] = useState<string | null>(null);
   const [loadingText, setLoadingText] = useState(false);
 
@@ -62,6 +63,9 @@ export default function ResourceViewerModal({
   const [duration, setDuration] = useState(0);
   const [isMuted, setIsMuted] = useState(false);
   const [playbackRate, setPlaybackRate] = useState(1);
+
+  // Session notes surfaced in SharedDrive are adapted into this shape with the note attached.
+  const aiNoteTranscript = (currentFile as SharedFile & { _aiNote?: { transcript?: string | null } })._aiNote?.transcript;
 
   const fileUrl = currentFile.file_url || '';
   const ext = (fileUrl.split('?')[0].split('.').pop() || '').toLowerCase();
@@ -143,9 +147,20 @@ export default function ResourceViewerModal({
     return `${m}:${s.toString().padStart(2, '0')}`;
   };
 
+  // The AI flow downloads the file into the browser and re-uploads it to the AI API. That's fine
+  // for notes and PDFs but a poor idea for a 400 MB video on a phone, so cap what we attempt.
+  const AI_MAX_BYTES = 20 * 1024 * 1024;
+  const tooLargeForAi = () => {
+    if (isVideo || (currentFile.file_size_bytes ?? 0) > AI_MAX_BYTES) {
+      showToast('info', 'AI summaries work on documents, images and short audio up to 20 MB. This file is too large or is a video.');
+      return true;
+    }
+    return false;
+  };
+
   // AI Summarise
   const handleSummarise = async () => {
-    if (summarising || !fileUrl) return;
+    if (summarising || !fileUrl || tooLargeForAi()) return;
     setSummarising(true);
     try {
       // Fetch file as blob to send to AI endpoint
@@ -178,7 +193,7 @@ export default function ResourceViewerModal({
 
   // AI Extract Insights
   const handleExtractInsights = async () => {
-    if (extracting || !fileUrl) return;
+    if (extracting || !fileUrl || tooLargeForAi()) return;
     setExtracting(true);
     try {
       let textToAnalyze = textContent || currentFile.description || currentFile.title;
@@ -213,191 +228,76 @@ export default function ResourceViewerModal({
     }
   };
 
-  // Download
-  const handleDownload = async () => {
-    if (downloading) return;
-    setDownloading(true);
+  // Download. Hands the browser a Content-Disposition: attachment URL (see downloadFile), so it
+  // streams straight to disk - no buffering the whole file in memory first.
+  const handleDownload = () => {
     try {
-      await downloadFile(currentFile);
+      downloadFile(currentFile);
     } catch (err) {
-      console.error('Download failed, opening directly:', err);
-      window.open(fileUrl, '_blank');
-    } finally {
-      setDownloading(false);
+      console.error('Download failed:', err);
+      showToast('error', 'Could not start the download. Please try again.');
     }
   };
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        backgroundColor: 'rgba(15, 23, 42, 0.75)',
-        backdropFilter: 'blur(5px)',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        zIndex: 9999,
-        padding: '1rem',
-      }}
-      onClick={onClose}
-    >
-      <div
-        style={{
-          background: '#ffffff',
-          borderRadius: '16px',
-          width: '100%',
-          maxWidth: '1080px',
-          height: '88vh',
-          display: 'flex',
-          flexDirection: 'column',
-          boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.35)',
-          overflow: 'hidden',
-          animation: 'fadeIn 0.2s ease-out',
-        }}
-        onClick={e => e.stopPropagation()}
-      >
-        {/* Header Toolbar */}
-        <div
-          style={{
-            padding: '0.9rem 1.5rem',
-            borderBottom: '1px solid #e2e8f0',
-            display: 'flex',
-            alignItems: 'center',
-            justifyContent: 'space-between',
-            background: 'linear-gradient(135deg, #f8fafc 0%, #f1f5f9 100%)',
-          }}
-        >
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', minWidth: 0 }}>
-            <div
-              style={{
-                width: '36px',
-                height: '36px',
-                borderRadius: '8px',
-                background: '#e0f2fe',
-                color: '#0284c7',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                flexShrink: 0,
-              }}
-            >
+    <div className="rv-overlay" onClick={onClose}>
+      <div className="rv-panel" onClick={e => e.stopPropagation()}>
+                {/* Header Toolbar */}
+        <div className="rv-header">
+          <div className="rv-title-block">
+            <div className="rv-file-icon">
               {getIconForFileType(currentFile.file_type, 20)}
             </div>
             <div style={{ minWidth: 0 }}>
-              <h3
-                style={{
-                  margin: 0,
-                  fontSize: '1.05rem',
-                  fontWeight: 700,
-                  color: '#0f172a',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {currentFile.title}
-              </h3>
-              <div style={{ fontSize: '0.75rem', color: '#64748b', display: 'flex', gap: '0.5rem', alignItems: 'center' }}>
+              <h3 className="rv-title">{currentFile.title}</h3>
+              <div className="rv-meta">
                 <span>{formatFileSize(currentFile.file_size_bytes)}</span>
                 <span>•</span>
-                <span>Uploaded by {currentFile.uploader_name || 'TutorMina'}</span>
-                <span>•</span>
+                <span className="rv-meta-uploader">Uploaded by {currentFile.uploader_name || 'TutorMina'}</span>
+                <span className="rv-meta-uploader">•</span>
                 <span style={{ textTransform: 'capitalize' }}>{currentFile.file_type.replace('_', ' ')}</span>
               </div>
             </div>
           </div>
 
           {/* Action Bar */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexShrink: 0 }}>
+          <div className="rv-actions">
             <button
+              type="button"
+              onClick={handleDownload}
+              className="rv-btn rv-btn-download"
+            >
+              <Download size={16} /> Download
+            </button>
+
+            <button
+              type="button"
               onClick={handleSummarise}
               disabled={summarising}
-              style={{
-                padding: '0.45rem 0.9rem',
-                borderRadius: '8px',
-                border: '1px solid #c084fc',
-                background: summarising ? '#f3e8ff' : '#faf5ff',
-                color: '#7e22ce',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                transition: 'all 0.15s ease',
-              }}
+              className="rv-btn rv-btn-ai"
             >
               {summarising ? <Loader size={14} className="spin" /> : <Sparkles size={14} />}
-              {summarising ? 'Summarising…' : 'Summarise with AI'}
+              {summarising ? 'Summarising…' : <><span className="rv-btn-long">Summarise with AI</span><span className="rv-btn-short">Summarise</span></>}
             </button>
 
             <button
+              type="button"
               onClick={handleExtractInsights}
               disabled={extracting}
-              style={{
-                padding: '0.45rem 0.9rem',
-                borderRadius: '8px',
-                border: '1px solid #38bdf8',
-                background: extracting ? '#e0f2fe' : '#f0f9ff',
-                color: '#0369a1',
-                fontSize: '0.82rem',
-                fontWeight: 600,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                transition: 'all 0.15s ease',
-              }}
+              className="rv-btn rv-btn-insights"
             >
               {extracting ? <Loader size={14} className="spin" /> : <Search size={14} />}
-              {extracting ? 'Extracting…' : 'Extract Insights'}
-            </button>
-
-            <button
-              onClick={handleDownload}
-              disabled={downloading}
-              style={{
-                padding: '0.45rem 0.9rem',
-                borderRadius: '8px',
-                border: '1px solid #16a34a',
-                background: '#16a34a',
-                color: '#ffffff',
-                fontSize: '0.82rem',
-                fontWeight: 700,
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                gap: '0.4rem',
-                transition: 'all 0.15s ease',
-              }}
-            >
-              {downloading ? <Loader size={14} className="spin" /> : <Download size={14} />}
-              {downloading ? 'Downloading…' : 'Download'}
-            </button>
-
-            <button
-              onClick={onClose}
-              style={{
-                border: 'none',
-                background: '#f1f5f9',
-                color: '#64748b',
-                padding: '0.45rem',
-                borderRadius: '8px',
-                cursor: 'pointer',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                marginLeft: '0.25rem',
-              }}
-            >
-              <X size={18} />
+              {extracting ? 'Extracting…' : <><span className="rv-btn-long">Extract Insights</span><span className="rv-btn-short">Insights</span></>}
             </button>
           </div>
+
+          <button type="button" onClick={onClose} className="rv-close" aria-label="Close">
+            <X size={20} />
+          </button>
         </div>
 
-        {/* View Tabs */}
-        <div style={{ display: 'flex', borderBottom: '1px solid #e2e8f0', background: '#ffffff', padding: '0 1.5rem' }}>
+{/* View Tabs */}
+        <div className="rv-tabs">
           <button
             onClick={() => setActiveTab('content')}
             style={{
@@ -441,7 +341,7 @@ export default function ResourceViewerModal({
             )}
           </button>
 
-          {(currentFile as any)._aiNote?.transcript && (
+          {aiNoteTranscript && (
             <button
               onClick={() => setActiveTab('transcript')}
               style={{
@@ -464,18 +364,25 @@ export default function ResourceViewerModal({
         </div>
 
         {/* Content Area */}
-        <div style={{ flex: 1, overflowY: 'auto', background: '#f8fafc', padding: '1.25rem', display: 'flex', flexDirection: 'column' }}>
+        <div className="rv-content">
           {activeTab === 'content' && (
             <div style={{ flex: 1, display: 'flex', flexDirection: 'column', height: '100%' }}>
               {/* PDF Viewer */}
               {isPdf && fileUrl && (
-                <div style={{ flex: 1, minHeight: '520px', borderRadius: '10px', overflow: 'hidden', border: '1px solid #cbd5e1', background: '#ffffff' }}>
-                  <iframe
-                    src={fileUrl}
-                    title={currentFile.title}
-                    style={{ width: '100%', height: '100%', minHeight: '520px', border: 'none' }}
-                  />
-                </div>
+                <>
+                  <div className="rv-pdf-frame">
+                    <iframe
+                      src={fileUrl}
+                      title={currentFile.title}
+                      style={{ width: '100%', height: '100%', minHeight: '520px', border: 'none' }}
+                    />
+                  </div>
+                  {/* Phone browsers embed only the first page of a PDF and can't scroll it,
+                      so touch devices get a proper full-screen viewer one tap away. */}
+                  <a className="rv-open-full" href={fileUrl} target="_blank" rel="noopener noreferrer">
+                    Open full PDF to read every page
+                  </a>
+                </>
               )}
 
               {/* Native Audio Player with Visualizer */}
@@ -630,6 +537,8 @@ export default function ResourceViewerModal({
                 <div style={{ borderRadius: '12px', overflow: 'hidden', background: '#000000', margin: 'auto 0' }}>
                   <video
                     controls
+                    playsInline
+                    preload="metadata"
                     src={fileUrl}
                     style={{ width: '100%', maxHeight: '540px', display: 'block' }}
                   />
@@ -804,7 +713,7 @@ export default function ResourceViewerModal({
             <div style={{ background: '#ffffff', borderRadius: '12px', border: '1px solid #e2e8f0', padding: '1.5rem' }}>
               <h4 style={{ margin: '0 0 1rem 0', fontSize: '1rem', fontWeight: 700, color: '#0f172a' }}>Full Session Transcript</h4>
               <div style={{ fontSize: '0.9rem', color: '#334155', lineHeight: '1.7', whiteSpace: 'pre-wrap' }}>
-                {(currentFile as any)._aiNote?.transcript || 'No transcript text available.'}
+                {aiNoteTranscript || 'No transcript text available.'}
               </div>
             </div>
           )}

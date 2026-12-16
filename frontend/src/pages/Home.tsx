@@ -1,6 +1,6 @@
 import { Link, Navigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
-import { GraduationCap, Briefcase, Video, FolderOpen, Sparkles, Headphones } from 'lucide-react';
+import { GraduationCap, Briefcase, Video, FolderOpen, Sparkles, Headphones, Search, CheckCircle2, ArrowRight } from 'lucide-react';
 
 export default function Home() {
   const { session } = useAuth();
@@ -11,188 +11,300 @@ export default function Home() {
 
   return (
     <div className="animate-fade-in">
-      {/* Section 1: Welcome / Hero */}
-      <section className="section hero-section" style={{ paddingTop: '8rem', paddingBottom: '8rem' }}>
+      {/* Section 1: Centered Hero */}
+      <section
+        className="section hero-section"
+        style={{
+          paddingTop: '4.5rem',
+          paddingBottom: '4.5rem',
+          borderBottom: '1px solid var(--color-outline-variant)',
+        }}
+      >
         <div className="container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center' }}>
-          <img src="/logo.png" alt="TutorMina Logo" style={{
-            width: '200px',
-            height: 'auto',
-            marginBottom: '2rem',
-            mixBlendMode: 'multiply',
-            WebkitMaskImage: 'radial-gradient(circle, black 40%, transparent 70%)',
-            maskImage: 'radial-gradient(circle, black 40%, transparent 70%)'
-          }} />
+          <div className="hero-logo-frame">
+            <img src="/logo.png?v=2" alt="TutorMina Logo" />
+          </div>
+
           <h1 className="hero-title">
-            Grow with TutorMina
+            Master Your Goals with{' '}
+            <span style={{ color: 'var(--color-primary)' }}>Expert Tutors</span> &amp;{' '}
+            <span style={{ color: 'var(--color-secondary)' }}>Coaches</span>
           </h1>
+
           <p className="hero-subtitle">
-            Empowering students and professionals to smash their goals. Connect with expert tutors and experienced executive coaches for virtual, holistic support.
+            TutorMina brings 1-on-1 live sessions, shared Resources, syllabus milestones, and AI-powered OCR, Speech-to-Text, and summaries into one calm workspace.
           </p>
+
           <div className="hero-cta-row">
-            <Link to="/directory" className="btn btn-primary" style={{ padding: '1rem 2rem', fontSize: '1.1rem' }}>Find a Tutor or Coach</Link>
-          </div>
-          <p style={{ marginTop: '1.25rem', fontSize: '0.95rem', color: 'var(--color-text-muted)', fontWeight: 600 }}>
-          </p>
-        </div>
-      </section>
-
-      {/* Section 2: Offerings (Tutoring & Coaching) */}
-      <section className="section section-alt">
-        <div className="container">
-          <h2 style={{ textAlign: 'center', fontSize: '2.5rem', color: 'var(--color-spring-dark)', marginBottom: '3rem' }}>
-            Our Offerings
-          </h2>
-
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '2rem' }}>
-            <div className="glass-card" style={{ background: 'var(--color-background)' }}>
-              <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'var(--color-olive-dark)', fontSize: '1.5rem', borderBottom: '2px solid var(--color-spring-light)', paddingBottom: '0.5rem', marginBottom: '1rem' }}>
-                <GraduationCap size={28} /> Expert Tutoring
-              </h3>
-              <p style={{ marginBottom: '1rem' }}><strong>Super Revision:</strong> High-impact summaries & past paper walk-throughs!</p>
-              <p style={{ marginBottom: '1rem' }}><strong>All Graders:</strong> Tailored assistance spanning Grades 0 to 12 & Varsity level!</p>
-              <p style={{ marginBottom: '1rem' }}><strong>Diverse Needs:</strong> Loving & fully specialized support for ADHD/learning styles!</p>
-              <p><strong>Total Confidence:</strong> Equipping students with key skills to smash their goals!</p>
-            </div>
-
-            <div className="glass-card" style={{ background: 'var(--color-background)' }}>
-              <h3 style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', color: 'var(--color-beige-dark)', fontSize: '1.5rem', borderBottom: '2px solid var(--color-tan-light)', paddingBottom: '0.5rem', marginBottom: '1rem' }}>
-                <Briefcase size={28} /> Professional Coaching
-              </h3>
-              <p style={{ marginBottom: '1rem' }}><strong>Behavioural Coaches:</strong> Holistic, experienced life coaches dedicated to personal growth and overcoming career challenges. Career coaching and career guidance. Identifying and highlighting skillsets, bringing them to the fore and advising appropriately.</p>
-              <p><strong>Executive Coaches:</strong> Previous executives coaching prospective employees on the best techniques and methods to land executive positions, including careers in MBB management consulting companies.</p>
-            </div>
+            <Link to="/directory" className="btn btn-primary" style={{ padding: '0.85rem 1.75rem', fontSize: '0.95rem' }}>
+              <Search size={18} /> Find an Expert
+            </Link>
+            <Link to="/register?role=learner" className="btn btn-primary-soft" style={{ padding: '0.85rem 1.5rem', fontSize: '0.95rem' }}>
+              <GraduationCap size={18} /> Register as Student / Client
+            </Link>
+            <Link to="/register?role=professional" className="btn btn-secondary-soft" style={{ padding: '0.85rem 1.5rem', fontSize: '0.95rem' }}>
+              <Briefcase size={18} /> Join as Coach or Tutor
+            </Link>
           </div>
         </div>
       </section>
 
-      {/* Section 3: Platform Features */}
-      <section className="section">
+      {/* Section 2: Our Offerings */}
+      <section id="offerings" className="section section-alt" style={{ borderBottom: '1px solid var(--color-outline-variant)' }}>
         <div className="container">
-          <h2 style={{ textAlign: 'center', fontSize: '2.5rem', color: 'var(--color-olive-dark)', marginBottom: '1rem' }}>
-            More Than a Directory
-          </h2>
-          <p style={{ fontSize: '1.15rem', color: 'var(--color-text-muted)', maxWidth: '800px', margin: '0 auto 3rem auto', textAlign: 'center' }}>
-            TutorMina is a complete learning platform built around every session you have — before, during, and after.
-          </p>
+          <div style={{ textAlign: 'center', maxWidth: '640px', margin: '0 auto 3rem' }}>
+            <h2 style={{ fontSize: '2.15rem', color: 'var(--color-text-main)', marginBottom: '0.5rem' }}>
+              Tailored Support for Every Stage
+            </h2>
+            <p style={{ color: 'var(--color-text-muted)', fontSize: '1.05rem', margin: 0 }}>
+              Whether you enter as a Student in the Student Zone or register as a coaching Client.
+            </p>
+          </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '1.75rem' }}>
-
-            {/* Tile 1 — Video Sessions: olive-green accent */}
-            <div className="glass-card" style={{
-              background: 'var(--color-background)',
-              borderTop: '4px solid var(--color-olive-dark)',
-              transition: 'transform 0.2s ease, box-shadow 0.2s ease',
-            }}
-              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-4px)'; (e.currentTarget as HTMLElement).style.boxShadow = '0 12px 32px rgba(100,120,40,0.13)'; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.transform = ''; (e.currentTarget as HTMLElement).style.boxShadow = ''; }}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '2rem', alignItems: 'stretch' }}>
+            {/* Expert Tutoring */}
+            <article
+              className="glass-card"
+              style={{
+                borderTop: '4px solid var(--brand-green)',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: '1.5rem',
+              }}
             >
-              <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(100,120,40,0.1)', marginBottom: '1rem' }}>
-                <Video size={24} style={{ color: 'var(--color-olive-dark)' }} />
-              </div>
-              <h3 style={{ fontSize: '1.15rem', marginBottom: '0.5rem', color: 'var(--color-olive-dark)' }}>Private 1-on-1 Sessions</h3>
-              <p style={{ color: 'var(--color-text-muted)', fontSize: '0.95rem' }}>
-                Book and host secure, private video sessions with your tutor or coach directly on the platform — no separate app, no manual setup, just show up and start.
-              </p>
-            </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}>
+                    <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'var(--color-primary-light)', color: 'var(--color-on-primary-container)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <GraduationCap size={24} />
+                    </div>
+                    <div>
+                      <h3 style={{ fontSize: '1.35rem', margin: 0 }}>Expert Tutoring</h3>
+                      <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', margin: 0 }}>Academic mastery · Grades 0–12 &amp; Varsity</p>
+                    </div>
+                  </div>
+                  <span style={{ borderRadius: '9999px', background: 'var(--color-primary-light)', color: 'var(--color-on-primary-container)', padding: '0.25rem 0.75rem', fontSize: '0.78rem', fontWeight: 600 }}>
+                    Student Zone
+                  </span>
+                </div>
 
-            {/* Tile 2 — Resource Library: gold accent */}
-            <div className="glass-card" style={{
-              background: 'var(--color-background)',
-              borderTop: '4px solid var(--color-tan-dark, #b5914a)',
-              transition: 'transform 0.2s ease, box-shadow 0.2s ease',
-            }}
-              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-4px)'; (e.currentTarget as HTMLElement).style.boxShadow = '0 12px 32px rgba(181,145,74,0.13)'; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.transform = ''; (e.currentTarget as HTMLElement).style.boxShadow = ''; }}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(200px, 1fr))', gap: '0.85rem', paddingTop: '1rem', borderTop: '1px solid var(--color-outline-variant)' }}>
+                  {[
+                    { title: 'Super Revision', body: 'High-impact summaries & past paper walk-throughs.' },
+                    { title: 'All Graders', body: 'Tailored support from Grade 0 through Varsity.' },
+                    { title: 'Diverse Needs', body: 'Specialised care for ADHD & varied learning styles.' },
+                    { title: 'Total Confidence', body: 'Equipping students with skills to smash their goals.' },
+                  ].map((item) => (
+                    <div key={item.title} style={{ background: 'var(--color-background)', borderRadius: '10px', padding: '0.9rem' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: 'var(--color-primary)', fontWeight: 600, fontSize: '0.92rem', marginBottom: '0.25rem' }}>
+                        <CheckCircle2 size={16} />
+                        <span style={{ color: 'var(--color-text-main)' }}>{item.title}</span>
+                      </div>
+                      <p style={{ margin: 0, fontSize: '0.8rem', color: 'var(--color-text-muted)', lineHeight: 1.45 }}>{item.body}</p>
+                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', paddingTop: '1rem', borderTop: '1px solid var(--color-outline-variant)' }}>
+                <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
+                  Virtual &amp; In-Person · <strong style={{ color: 'var(--color-primary)' }}>Vetted Tutors</strong>
+                </span>
+                <Link to="/directory?type=tutor" className="btn btn-primary" style={{ padding: '0.6rem 1.25rem', fontSize: '0.88rem' }}>
+                  Browse Tutors <ArrowRight size={16} />
+                </Link>
+              </div>
+            </article>
+
+            {/* Professional Coaching */}
+            <article
+              className="glass-card"
+              style={{
+                borderTop: '4px solid var(--brand-orange)',
+                display: 'flex',
+                flexDirection: 'column',
+                justifyContent: 'space-between',
+                gap: '1.5rem',
+              }}
             >
-              <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(181,145,74,0.12)', marginBottom: '1rem' }}>
-                <FolderOpen size={24} style={{ color: 'var(--color-tan-dark, #b5914a)' }} />
-              </div>
-              <h3 style={{ fontSize: '1.15rem', marginBottom: '0.5rem', color: 'var(--color-tan-dark, #b5914a)' }}>Shared Resource Library</h3>
-              <p style={{ color: 'var(--color-text-muted)', fontSize: '0.95rem' }}>
-                Your tutor or coach can share notes, past papers, and course material straight to your resource library — everything from your sessions, organized in one place.
-              </p>
-            </div>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: '1rem', flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.9rem' }}>
+                    <div style={{ width: '48px', height: '48px', borderRadius: '12px', background: 'var(--color-secondary-light)', color: 'var(--color-on-secondary-container)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>
+                      <Briefcase size={24} />
+                    </div>
+                    <div>
+                      <h3 style={{ fontSize: '1.35rem', margin: 0 }}>Professional Coaching</h3>
+                      <p style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)', margin: 0 }}>Career growth &amp; executive leadership</p>
+                    </div>
+                  </div>
+                  <span style={{ borderRadius: '9999px', background: 'var(--color-secondary-light)', color: 'var(--color-on-secondary-container)', padding: '0.25rem 0.75rem', fontSize: '0.78rem', fontWeight: 600 }}>
+                    Client Experience
+                  </span>
+                </div>
 
-            {/* Tile 3 — AI Summaries: spring-green accent */}
-            <div className="glass-card" style={{
-              background: 'var(--color-background)',
-              borderTop: '4px solid var(--color-spring-dark)',
-              transition: 'transform 0.2s ease, box-shadow 0.2s ease',
-            }}
-              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-4px)'; (e.currentTarget as HTMLElement).style.boxShadow = '0 12px 32px rgba(80,150,60,0.13)'; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.transform = ''; (e.currentTarget as HTMLElement).style.boxShadow = ''; }}
-            >
-              <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(80,160,60,0.1)', marginBottom: '1rem' }}>
-                <Sparkles size={24} style={{ color: 'var(--color-spring-dark)' }} />
-              </div>
-              <h3 style={{ fontSize: '1.15rem', marginBottom: '0.5rem', color: 'var(--color-spring-dark)' }}>AI Summaries & Insights</h3>
-              <p style={{ color: 'var(--color-text-muted)', fontSize: '0.95rem' }}>
-                Upload a document or record a session and let our AI summarize it, pull out key insights, and highlight what to focus on next — automatically.
-              </p>
-            </div>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.85rem', paddingTop: '1rem', borderTop: '1px solid var(--color-outline-variant)' }}>
+                  <div style={{ background: 'var(--color-background)', borderRadius: '10px', padding: '1rem', display: 'flex', gap: '0.65rem', alignItems: 'flex-start' }}>
+                    <CheckCircle2 size={18} style={{ color: 'var(--color-secondary)', flexShrink: 0, marginTop: '2px' }} />
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '0.95rem', marginBottom: '0.2rem' }}>Behavioural Coaches</div>
+                      <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
+                        Holistic life coaches dedicated to personal growth, career clarity, and unlocking your core strengths.
+                      </p>
+                    </div>
+                  </div>
 
-            {/* Tile 4 — Chommie: beige-dark / warm rose accent */}
-            <div className="glass-card" style={{
-              background: 'var(--color-background)',
-              borderTop: '4px solid var(--color-beige-dark, #c4856a)',
-              transition: 'transform 0.2s ease, box-shadow 0.2s ease',
-            }}
-              onMouseEnter={e => { (e.currentTarget as HTMLElement).style.transform = 'translateY(-4px)'; (e.currentTarget as HTMLElement).style.boxShadow = '0 12px 32px rgba(196,133,106,0.13)'; }}
-              onMouseLeave={e => { (e.currentTarget as HTMLElement).style.transform = ''; (e.currentTarget as HTMLElement).style.boxShadow = ''; }}
-            >
-              <div style={{ display: 'inline-flex', alignItems: 'center', justifyContent: 'center', width: '48px', height: '48px', borderRadius: '12px', background: 'rgba(196,133,106,0.12)', marginBottom: '1rem' }}>
-                <Headphones size={24} style={{ color: 'var(--color-beige-dark, #c4856a)' }} />
+                  <div style={{ background: 'var(--color-background)', borderRadius: '10px', padding: '1rem', display: 'flex', gap: '0.65rem', alignItems: 'flex-start' }}>
+                    <CheckCircle2 size={18} style={{ color: 'var(--color-secondary)', flexShrink: 0, marginTop: '2px' }} />
+                    <div>
+                      <div style={{ fontWeight: 600, fontSize: '0.95rem', marginBottom: '0.2rem' }}>Executive Coaches</div>
+                      <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--color-text-muted)', lineHeight: 1.5 }}>
+                        Former executives coaching clients on leadership transitions and MBB management consulting interviews.
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
-              <h3 style={{ fontSize: '1.15rem', marginBottom: '0.5rem', color: 'var(--color-beige-dark, #c4856a)' }}>Meet Chommie, Your AI Buddy</h3>
-              <p style={{ color: 'var(--color-text-muted)', fontSize: '0.95rem' }}>
-                Chommie travels with you through your learning journey — and can even listen in on sessions you hold outside TutorMina, turning them into the same AI-powered notes and insights.
-              </p>
-            </div>
 
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '0.75rem', paddingTop: '1rem', borderTop: '1px solid var(--color-outline-variant)' }}>
+                <span style={{ fontSize: '0.82rem', color: 'var(--color-text-muted)' }}>
+                  ICF / COMENSA Certified · <strong style={{ color: 'var(--color-secondary)' }}>1-on-1</strong>
+                </span>
+                <Link to="/directory?type=coach" className="btn btn-secondary" style={{ padding: '0.6rem 1.25rem', fontSize: '0.88rem' }}>
+                  Browse Coaches <ArrowRight size={16} />
+                </Link>
+              </div>
+            </article>
           </div>
         </div>
       </section>
 
-      {/* Section 4: Call to Action */}
-      <section className="section section-alt">
+      {/* Section 3: More Than a Directory */}
+      <section id="platform" className="section" style={{ borderBottom: '1px solid var(--color-outline-variant)' }}>
         <div className="container">
-          <h2 style={{ textAlign: 'center', fontSize: '2.5rem', color: 'var(--color-olive-dark)', marginBottom: '0.75rem' }}>
-            Your Journey Starts Here
-          </h2>
-          <p style={{ textAlign: 'center', color: 'var(--color-text-muted)', fontSize: '1.1rem', maxWidth: '600px', margin: '0 auto 3rem auto' }}>
-            Whether you're here to learn or to lead — there's a place for you at TutorMina. And the best part? <strong>It's completely free to join.</strong>
-          </p>
+          <div style={{ maxWidth: '640px', marginBottom: '2.5rem' }}>
+            <h2 style={{ fontSize: '2.15rem', color: 'var(--color-text-main)', marginBottom: '0.4rem' }}>
+              More Than a Directory
+            </h2>
+            <p style={{ fontSize: '1.05rem', color: 'var(--color-text-muted)', margin: 0 }}>
+              Built around every session you have — before, during, and after.
+            </p>
+          </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '2rem', maxWidth: '900px', margin: '0 auto' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '1.5rem' }}>
+            {[
+              {
+                icon: <Video size={22} />,
+                title: 'Private 1-on-1 Sessions',
+                body: 'Book and host secure video sessions directly on TutorMina — no extra apps or setup needed.',
+                tone: 'primary' as const,
+              },
+              {
+                icon: <FolderOpen size={22} />,
+                title: 'Resources Library',
+                body: 'Your tutor or coach shares past papers, worksheets, and recordings straight to your Resources folder.',
+                tone: 'secondary' as const,
+              },
+              {
+                icon: <Sparkles size={22} />,
+                title: 'AI Summaries, OCR & SST',
+                body: 'Scan handwritten notes with OCR, transcribe audio via SST, and generate instant topic insights.',
+                tone: 'primary' as const,
+              },
+              {
+                icon: <Headphones size={22} />,
+                title: 'Chommie, Your AI Buddy',
+                body: 'Chommie tracks your Learning Zone milestones and turns every session into actionable study notes.',
+                tone: 'secondary' as const,
+              },
+            ].map((tile) => {
+              const isPrimary = tile.tone === 'primary';
+              return (
+                <article
+                  key={tile.title}
+                  className="glass-card"
+                  style={{
+                    padding: '1.5rem',
+                    borderTop: `4px solid ${isPrimary ? 'var(--brand-green)' : 'var(--brand-orange)'}`,
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.65rem',
+                  }}
+                >
+                  <div style={{
+                    width: '44px',
+                    height: '44px',
+                    borderRadius: '10px',
+                    background: isPrimary ? 'var(--color-primary-light)' : 'var(--color-secondary-light)',
+                    color: isPrimary ? 'var(--color-on-primary-container)' : 'var(--color-on-secondary-container)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                  }}>
+                    {tile.icon}
+                  </div>
+                  <h3 style={{ fontSize: '1.1rem', margin: 0, color: isPrimary ? 'var(--color-primary)' : 'var(--color-secondary)' }}>
+                    {tile.title}
+                  </h3>
+                  <p style={{ color: 'var(--color-text-muted)', fontSize: '0.9rem', margin: 0, lineHeight: 1.55 }}>
+                    {tile.body}
+                  </p>
+                </article>
+              );
+            })}
+          </div>
+        </div>
+      </section>
 
-            {/* Card: Students & Professionals */}
-            <div className="glass-card" style={{ background: 'var(--color-background)', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: '1rem' }}>
-              <GraduationCap size={40} style={{ color: 'var(--color-olive-dark)' }} />
-              <h3 style={{ fontSize: '1.5rem', color: 'var(--color-olive-dark)', margin: 0 }}>
-                Students & Professionals
-              </h3>
-              <p style={{ color: 'var(--color-text-muted)', fontSize: '1rem', lineHeight: '1.65', margin: 0 }}>
-                Ready to grow? Whether you're tackling a tough subject, preparing for exams, or levelling up your career skills — TutorMina connects you with the right people to make it happen. <strong>Register today and unlock your full potential.</strong>
-              </p>
-              <Link to="/register?role=student" className="btn btn-primary" style={{ marginTop: 'auto', padding: '0.875rem 2rem', fontSize: '1rem', width: '100%' }}>
+      {/* Section 4: Dark Forest Conversion Band */}
+      <section className="section" style={{ background: 'var(--brand-pine)', color: 'var(--on-sidebar)' }}>
+        <div className="container">
+          <div style={{ textAlign: 'center', maxWidth: '640px', margin: '0 auto 2.75rem' }}>
+            <h2 style={{ fontSize: '2.15rem', color: 'var(--on-sidebar)', marginBottom: '0.5rem' }}>
+              Your Journey Starts Here
+            </h2>
+            <p style={{ color: 'var(--on-sidebar-muted)', fontSize: '1.05rem', margin: 0 }}>
+              Whether you're here to learn, grow your career, or teach — it's completely free to join.
+            </p>
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '2rem', maxWidth: '960px', margin: '0 auto' }}>
+            {/* Card: Students & Clients */}
+            <article className="glass-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1.5rem' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                  <GraduationCap size={26} style={{ color: 'var(--color-primary)' }} />
+                  <h3 style={{ fontSize: '1.4rem', color: 'var(--color-primary)', margin: 0 }}>
+                    Students &amp; Clients
+                  </h3>
+                </div>
+                <p style={{ color: 'var(--color-text-muted)', fontSize: '0.98rem', lineHeight: 1.6, margin: 0 }}>
+                  Prepare for exams in the Student Zone or work 1-on-1 with an executive coach as a Client. Book sessions, plan your year, and unlock AI insights.
+                </p>
+              </div>
+              <Link to="/register?role=learner" className="btn btn-primary" style={{ alignSelf: 'flex-start', padding: '0.8rem 1.75rem', fontSize: '0.95rem' }}>
                 Start Learning Today →
               </Link>
-            </div>
+            </article>
 
             {/* Card: Coaches & Tutors */}
-            <div className="glass-card" style={{ background: 'var(--color-background)', display: 'flex', flexDirection: 'column', alignItems: 'center', textAlign: 'center', gap: '1rem' }}>
-              <Briefcase size={40} style={{ color: 'var(--color-spring-dark)' }} />
-              <h3 style={{ fontSize: '1.5rem', color: 'var(--color-spring-dark)', margin: 0 }}>
-                Coaches & Tutors
-              </h3>
-              <p style={{ color: 'var(--color-text-muted)', fontSize: '1rem', lineHeight: '1.65', margin: 0 }}>
-                Your expertise can change someone's life. Share your knowledge, inspire growth, and build your practice with a platform built around you. <strong>Register today as a Coach or Tutor</strong> and start making an impact.
-              </p>
-              <Link to="/register?role=professional" className="btn btn-primary" style={{ marginTop: 'auto', padding: '0.875rem 2rem', fontSize: '1rem', width: '100%' }}>
+            <article className="glass-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between', gap: '1.5rem' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem' }}>
+                  <Briefcase size={26} style={{ color: 'var(--color-secondary)' }} />
+                  <h3 style={{ fontSize: '1.4rem', color: 'var(--color-secondary)', margin: 0 }}>
+                    Coaches &amp; Tutors
+                  </h3>
+                </div>
+                <p style={{ color: 'var(--color-text-muted)', fontSize: '0.98rem', lineHeight: 1.6, margin: 0 }}>
+                  Share your expertise, manage bookings, distribute resources, and grow your tutoring or coaching practice with built-in AI tools.
+                </p>
+              </div>
+              <Link to="/register?role=professional" className="btn btn-secondary" style={{ alignSelf: 'flex-start', padding: '0.8rem 1.75rem', fontSize: '0.95rem' }}>
                 Join as a Coach or Tutor →
               </Link>
-            </div>
-
+            </article>
           </div>
         </div>
       </section>

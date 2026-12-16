@@ -44,7 +44,7 @@ export default function Contact() {
       setEmail('');
       setSubject('');
       setMessage('');
-    } catch (err) {
+    } catch {
       showModal({
         type: 'error',
         title: 'Send Failed',

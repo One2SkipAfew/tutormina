@@ -17,6 +17,27 @@ interface AuthContextType {
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+/** Set by the Register page before a Google sign-up so we can label the new profile. */
+export const PENDING_LEARNER_TYPE_KEY = 'tutormina-pending-learner-type';
+
+async function applyPendingLearnerType(p: Profile | null): Promise<Profile | null> {
+  const pending = window.localStorage.getItem(PENDING_LEARNER_TYPE_KEY);
+  if (!pending || !p) return p;
+  window.localStorage.removeItem(PENDING_LEARNER_TYPE_KEY);
+  if (p.role !== 'customer' || (pending !== 'client' && pending !== 'student') || p.learner_type === pending) return p;
+  const { data, error } = await supabase
+    .from('profiles')
+    .update({ learner_type: pending })
+    .eq('id', p.id)
+    .select('*')
+    .single();
+  if (error) {
+    console.warn('Could not apply session type to new profile:', error.message);
+    return p;
+  }
+  return data as Profile;
+}
+
 export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
   const [session, setSession] = useState<Session | null>(null);
   const [user, setUser] = useState<User | null>(null);
@@ -36,7 +57,7 @@ export const AuthProvider = ({ children }: { children: React.ReactNode }) => {
       console.warn('Could not fetch profile:', error.message);
       return null;
     }
-    return data as Profile;
+    return applyPendingLearnerType(data as Profile);
   }, []);
 
   const fetchProviderDetails = useCallback(async (userId: string) => {

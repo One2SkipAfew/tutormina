@@ -1,4 +1,5 @@
-import { getRoleDisplayName, formatRate } from '../../types/lms';
+import { ArrowRight, GraduationCap, Award, Star } from 'lucide-react';
+import { formatRate } from '../../types/lms';
 import type { Profile, ProviderDetails } from '../../types/lms';
 import SocialLinks from '../social/SocialLinks';
 
@@ -10,245 +11,311 @@ interface ProviderTileProps {
 }
 
 export default function ProviderTile({ profile, details, onBook, onBookIntro }: ProviderTileProps) {
-  const roleName = getRoleDisplayName(profile.role);
+  const isCoach = profile.role === 'coach';
   const fullName = `${profile.first_name} ${profile.last_name}`;
-  
-  // Format subtitle based on role specific details
-  let subtitle = roleName;
-  if (profile.role === 'tutor' && details.tutor_level) {
-    const levelStr = details.tutor_level.split('_').map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(' ');
-    subtitle = `${levelStr} ${roleName}`;
-  } else if (profile.role === 'coach' && details.coach_type) {
-    const typeStr = details.coach_type.charAt(0).toUpperCase() + details.coach_type.slice(1);
-    subtitle = `${typeStr} ${roleName}`;
-  }
 
-  // Badges (Location/Type)
-  const locationBadges = [];
-  if (details.offers_in_person) locationBadges.push('📍 In-Person');
-  if (details.offers_virtual) locationBadges.push('💻 Virtual');
-
-  // Stats
-  const rating = details.rating || 0;
-  const reviewCount = details.review_count || 0;
+  const rating = details.rating || 5.0;
   const experience = details.years_of_experience;
-  const sessionsCompleted = details.completed_sessions || 0;
-
-  // Specialties
   const specialties = details.specialties || [];
 
+  const formatLabels: string[] = [];
+  if (details.offers_virtual) formatLabels.push('Virtual');
+  if (details.offers_in_person) formatLabels.push('In-Person');
+  const formatText =
+    formatLabels.length === 2
+      ? 'Virtual · In-Person'
+      : formatLabels.length === 1
+        ? `${formatLabels[0]} Only`
+        : 'Flexible Format';
+
+  const topAccent = isCoach ? '#E75526' : '#3E6B4C';
+  const rolePillBg = isCoach ? '#FFEDE6' : '#E2EFE6';
+  const rolePillColor = isCoach ? '#6B1A00' : '#143520';
+  const rolePillLabel = isCoach ? 'Coach · Registers Clients' : 'Tutor · Student Zone';
+  const ctaBg = isCoach ? '#C03B0E' : '#265336';
+  const ctaHoverBg = isCoach ? '#E75526' : '#1F3F28';
+  const ctaLabel = isCoach ? 'Book as Client' : 'Book as Student';
+
+  const rateFormatted =
+    details.rate_visible && details.rate_amount != null
+      ? formatRate(details.rate_amount, details.rate_currency)
+      : null;
+
   return (
-    <div style={{
-      background: '#fff',
-      borderRadius: '12px',
-      padding: '2rem 1.5rem',
-      boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
-      display: 'flex',
-      flexDirection: 'column',
-      alignItems: 'center',
-      textAlign: 'center',
-      border: '1px solid rgba(0,0,0,0.05)',
-      transition: 'transform 0.2s',
-      height: '100%',
-    }}>
-      {/* Avatar */}
-      <div style={{
-        width: '90px',
-        height: '90px',
-        borderRadius: '50%',
-        background: '#f0f2f5',
-        marginBottom: '1rem',
-        backgroundImage: details.avatar_url ? `url(${details.avatar_url})` : 'none',
-        backgroundSize: 'cover',
-        backgroundPosition: 'center',
+    <div
+      style={{
+        background: '#FFFFFF',
+        borderRadius: '12px',
+        padding: '1.35rem 1.4rem',
+        border: '1px solid #D5D2C8',
+        borderTop: `4px solid ${topAccent}`,
+        boxShadow: '0 1px 3px rgba(21, 30, 23, 0.04)',
         display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        fontSize: '1.5rem',
-        fontWeight: 700,
-        color: '#8b9bb4',
-        border: '3px solid #fff',
-        boxShadow: '0 4px 10px rgba(0,0,0,0.1)'
-      }}>
-        {!details.avatar_url && `${profile.first_name[0]}${profile.last_name[0]}`.toUpperCase()}
-      </div>
+        flexDirection: 'column',
+        textAlign: 'left',
+        height: '100%',
+        transition: 'box-shadow 0.2s ease, transform 0.2s ease',
+      }}
+      onMouseEnter={(e) => {
+        e.currentTarget.style.boxShadow = '0 8px 24px rgba(21, 30, 23, 0.08)';
+        e.currentTarget.style.transform = 'translateY(-1px)';
+      }}
+      onMouseLeave={(e) => {
+        e.currentTarget.style.boxShadow = '0 1px 3px rgba(21, 30, 23, 0.04)';
+        e.currentTarget.style.transform = 'translateY(0)';
+      }}
+    >
+      {/* Top Row: Avatar + Name + Role Pill + Rating */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '1rem', marginBottom: '0.9rem' }}>
+        <a
+          href={`/directory/${profile.id}`}
+          style={{
+            width: '56px',
+            height: '56px',
+            borderRadius: '50%',
+            background: '#F4F1EA',
+            backgroundImage: details.avatar_url ? `url(${details.avatar_url})` : 'none',
+            backgroundSize: 'cover',
+            backgroundPosition: 'center',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            fontSize: '1.1rem',
+            fontWeight: 700,
+            color: '#265336',
+            border: '2px solid #D5D2C8',
+            flexShrink: 0,
+            textDecoration: 'none',
+          }}
+        >
+          {!details.avatar_url && (`${profile.first_name?.[0] ?? ''}${profile.last_name?.[0] ?? ''}`.toUpperCase() || '?')}
+        </a>
 
-      {/* Name & Subtitle */}
-      <h3 style={{
-        margin: '0 0 0.25rem 0',
-        fontSize: '1.25rem',
-        fontWeight: 800,
-        color: 'var(--color-primary-dark)',
-      }}>
-        {fullName}
-      </h3>
-      <p style={{
-        margin: '0 0 0.75rem 0',
-        fontSize: '0.9rem',
-        color: 'var(--color-text-muted)',
-        fontWeight: 500
-      }}>
-        {subtitle}
-      </p>
+        <div style={{ minWidth: 0, flex: 1 }}>
+          <a
+            href={`/directory/${profile.id}`}
+            style={{
+              display: 'inline-block',
+              fontFamily: 'var(--font-display)',
+              fontSize: '1.08rem',
+              fontWeight: 700,
+              color: '#151E17',
+              textDecoration: 'none',
+              marginBottom: '0.3rem',
+              lineHeight: 1.25,
+            }}
+          >
+            {fullName}
+          </a>
 
-      {details.bio && (
-        <p style={{
-          margin: '0 0 0.5rem 0',
-          fontSize: '0.82rem',
-          color: '#64748b',
-          lineHeight: 1.5,
-        }}>
-          {details.bio.length > 110 ? `${details.bio.slice(0, 110)}…` : details.bio}
-        </p>
-      )}
-
-      {details.qualifications && (
-        <p style={{
-          margin: '0 0 1rem 0',
-          fontSize: '0.78rem',
-          color: 'var(--color-primary-dark)',
-          fontWeight: 600,
-        }}>
-          🎓 {details.qualifications}
-        </p>
-      )}
-
-      {details.rate_visible && details.rate_amount != null && (
-        <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--color-primary-dark)', marginBottom: '0.5rem' }}>
-          {formatRate(details.rate_amount, details.rate_currency)}
-        </div>
-      )}
-
-      <SocialLinks details={details} ownerName={fullName} style={{ marginBottom: '1rem' }} />
-
-      {/* Stats Row */}
-      <div style={{
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'center',
-        gap: '1rem',
-        marginBottom: '1rem',
-        fontSize: '0.85rem',
-        color: '#475569'
-      }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-          <span style={{ color: '#fbbf24' }}>★</span>
-          <span style={{ fontWeight: 600 }}>{rating.toFixed(1)}</span>
-          <span style={{ opacity: 0.7 }}>({reviewCount})</span>
-        </div>
-        
-        {experience != null && (
-          <>
-            <span style={{ opacity: 0.3 }}>•</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-              <span style={{ fontWeight: 600 }}>{experience}</span>
-              <span style={{ opacity: 0.7 }}>yrs exp</span>
-            </div>
-          </>
-        )}
-        
-        {sessionsCompleted > 0 && (
-          <>
-            <span style={{ opacity: 0.3 }}>•</span>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.25rem' }}>
-              <span style={{ fontWeight: 600 }}>{sessionsCompleted}</span>
-              <span style={{ opacity: 0.7 }}>sessions</span>
-            </div>
-          </>
-        )}
-      </div>
-
-      {/* Location Badges */}
-      {locationBadges.length > 0 && (
-        <div style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '0.5rem',
-          justifyContent: 'center',
-          marginBottom: '1.5rem'
-        }}>
-          {locationBadges.map(badge => (
-            <span key={badge} style={{
-              fontSize: '0.75rem',
-              padding: '0.25rem 0.6rem',
-              borderRadius: '16px',
-              background: '#e0f2fe',
-              color: '#0369a1',
-              fontWeight: 500
-            }}>
-              {badge}
+          <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: '0.5rem' }}>
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                padding: '0.2rem 0.6rem',
+                borderRadius: '999px',
+                background: rolePillBg,
+                color: rolePillColor,
+                fontSize: '0.72rem',
+                fontWeight: 600,
+                lineHeight: 1.2,
+              }}
+            >
+              {rolePillLabel}
             </span>
-          ))}
+
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.22rem',
+                fontSize: '0.76rem',
+                color: '#454E46',
+                fontWeight: 500,
+              }}
+            >
+              <Star size={12} fill="#E75526" color="#E75526" />
+              <span style={{ fontWeight: 600, color: '#151E17' }}>{rating.toFixed(1)}</span>
+              {experience != null && (
+                <>
+                  <span style={{ color: '#717971' }}>·</span>
+                  <span>{experience} yrs exp</span>
+                </>
+              )}
+            </span>
+          </div>
         </div>
+      </div>
+
+      {/* Bio */}
+      {details.bio && (
+        <p
+          style={{
+            margin: '0 0 0.85rem 0',
+            fontSize: '0.86rem',
+            color: '#454E46',
+            lineHeight: 1.55,
+          }}
+        >
+          {details.bio.length > 135 ? `${details.bio.slice(0, 135)}…` : details.bio}
+        </p>
       )}
 
-      {/* Specialties Tags */}
-      {specialties.length > 0 && (
-        <div style={{
-          display: 'flex',
-          flexWrap: 'wrap',
-          gap: '0.4rem',
-          justifyContent: 'center',
-          marginBottom: '1.5rem',
-          marginTop: 'auto'
-        }}>
-          {specialties.slice(0, 5).map(spec => {
-            const displaySpec = spec.length > 25 ? spec.substring(0, 22) + '...' : spec;
+      {/* Specialties + Qualifications Pills */}
+      {(specialties.length > 0 || details.qualifications) && (
+        <div
+          style={{
+            display: 'flex',
+            flexWrap: 'wrap',
+            gap: '0.4rem',
+            marginBottom: '1rem',
+          }}
+        >
+          {specialties.slice(0, 3).map((spec) => {
+            const displaySpec = spec.length > 24 ? spec.substring(0, 21) + '…' : spec;
             return (
-              <span key={spec} style={{
-                fontSize: '0.7rem',
-                padding: '0.2rem 0.5rem',
-                borderRadius: '4px',
-                background: '#f1f5f9',
-                color: '#334155',
-                border: '1px solid #e2e8f0',
-              }}>
+              <span
+                key={spec}
+                style={{
+                  fontSize: '0.74rem',
+                  padding: '0.26rem 0.65rem',
+                  borderRadius: '999px',
+                  background: '#F4F1EA',
+                  color: '#151E17',
+                  fontWeight: 500,
+                }}
+              >
                 {displaySpec}
               </span>
             );
           })}
-          {specialties.length > 5 && (
-            <span style={{
-              fontSize: '0.7rem',
-              padding: '0.2rem 0.5rem',
-              borderRadius: '4px',
-              background: '#f8fafc',
-              color: '#94a3b8',
-              border: '1px solid #e2e8f0',
-            }}>
-              +{specialties.length - 5} more
+          {details.qualifications && (
+            <span
+              style={{
+                display: 'inline-flex',
+                alignItems: 'center',
+                gap: '0.3rem',
+                fontSize: '0.74rem',
+                padding: '0.26rem 0.65rem',
+                borderRadius: '999px',
+                background: '#F4F1EA',
+                color: '#151E17',
+                fontWeight: 600,
+              }}
+            >
+              {isCoach ? (
+                <Award size={12} color="#C03B0E" />
+              ) : (
+                <GraduationCap size={12} color="#265336" />
+              )}
+              {details.qualifications.length > 26
+                ? `${details.qualifications.slice(0, 23)}…`
+                : details.qualifications}
+            </span>
+          )}
+          {specialties.length > 3 && (
+            <span
+              style={{
+                fontSize: '0.72rem',
+                padding: '0.26rem 0.55rem',
+                borderRadius: '999px',
+                background: '#FAF8F3',
+                color: '#717971',
+                border: '1px solid #D5D2C8',
+              }}
+            >
+              +{specialties.length - 3}
             </span>
           )}
         </div>
       )}
 
-      <div style={{ marginTop: specialties.length === 0 ? 'auto' : '0', width: '100%' }}></div>
+      {/* Optional Social Links */}
+      <SocialLinks details={details} ownerName={fullName} style={{ marginBottom: '0.75rem', justifyContent: 'flex-start' }} />
 
-      {/* Actions */}
-      <div style={{ width: '100%', display: 'flex', flexDirection: 'column', gap: '0.75rem', marginTop: '1rem' }}>
-        <button
-          onClick={onBook}
-          className="btn btn-primary"
-          style={{ width: '100%', padding: '0.75rem 0', borderRadius: '8px' }}
-        >
-          Book Now
-        </button>
-        {onBookIntro && (
+      {/* Footer Divider & Rate + CTA */}
+      <div
+        style={{
+          marginTop: 'auto',
+          paddingTop: '0.95rem',
+          borderTop: '1px solid #D5D2C8',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: '0.75rem',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div>
+          {rateFormatted ? (
+            <div style={{ fontFamily: 'var(--font-display)', fontSize: '1.08rem', fontWeight: 700, color: '#151E17', lineHeight: 1.2 }}>
+              {rateFormatted.replace('/hr', '')}
+              <span style={{ fontSize: '0.78rem', fontWeight: 500, color: '#717971' }}>/hr</span>
+            </div>
+          ) : (
+            <div style={{ fontSize: '0.86rem', fontWeight: 600, color: '#151E17' }}>Contact for rate</div>
+          )}
+          <div style={{ fontSize: '0.74rem', color: '#717971', marginTop: '0.15rem' }}>{formatText}</div>
+        </div>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '0.45rem', flexWrap: 'wrap' }}>
+          {onBookIntro && (
+            <button
+              type="button"
+              onClick={onBookIntro}
+              title="Book a short introductory call"
+              style={{
+                padding: '0.5rem 0.8rem',
+                borderRadius: '999px',
+                border: '1px solid #D5D2C8',
+                background: '#FFFFFF',
+                color: '#454E46',
+                fontSize: '0.78rem',
+                fontWeight: 600,
+                cursor: 'pointer',
+                transition: 'border-color 0.15s, color 0.15s',
+              }}
+              onMouseEnter={(e) => {
+                e.currentTarget.style.borderColor = '#265336';
+                e.currentTarget.style.color = '#265336';
+              }}
+              onMouseLeave={(e) => {
+                e.currentTarget.style.borderColor = '#D5D2C8';
+                e.currentTarget.style.color = '#454E46';
+              }}
+            >
+              Intro Call
+            </button>
+          )}
           <button
-            onClick={onBookIntro}
-            className="btn btn-outline"
-            style={{ width: '100%', padding: '0.6rem 0', borderRadius: '8px', fontSize: '0.9rem', borderColor: 'var(--color-primary)', color: 'var(--color-primary-dark)' }}
+            type="button"
+            onClick={onBook}
+            style={{
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: '0.4rem',
+              padding: '0.55rem 1.1rem',
+              borderRadius: '999px',
+              border: 'none',
+              background: ctaBg,
+              color: '#FFFFFF',
+              fontSize: '0.84rem',
+              fontWeight: 600,
+              cursor: 'pointer',
+              transition: 'background-color 0.15s',
+            }}
+            onMouseEnter={(e) => {
+              e.currentTarget.style.background = ctaHoverBg;
+            }}
+            onMouseLeave={(e) => {
+              e.currentTarget.style.background = ctaBg;
+            }}
           >
-            ☕ Book Intro Call
+            {ctaLabel}
+            <ArrowRight size={14} />
           </button>
-        )}
-        <a 
-          href={`/directory/${profile.id}`} 
-          className="btn btn-outline"
-          style={{ width: '100%', padding: '0.6rem 0', borderRadius: '8px', fontSize: '0.9rem' }}
-        >
-          View Full Profile
-        </a>
+        </div>
       </div>
     </div>
   );

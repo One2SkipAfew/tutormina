@@ -1,9 +1,10 @@
 import { useState, useEffect } from 'react';
 import type { SharedFile, StudentDetails, Booking } from '../../types/lms';
-import { getFiles, grantStudentResourceAccess } from '../../lib/sharedDrive';
+import { getFiles, getAllProviderFolders, grantStudentResourceAccess, type FolderWithDisplayPath } from '../../lib/sharedDrive';
 import { getStudentTypeLabels } from '../../lib/studentDetails';
 import { useModal } from '../../contexts/NotificationContext';
-import { formatFileSize } from '../../types/lms';
+import { useAuth } from '../../contexts/AuthContext';
+import { formatFileSize, getProviderAudienceLabel } from '../../types/lms';
 import {
   Calendar,
   Clock,
@@ -14,6 +15,7 @@ import {
   Book,
   Mic,
   Paperclip,
+  FolderOpen,
   CheckCircle2,
   Lock,
   X
@@ -56,11 +58,16 @@ export default function BookingConfirmationModal({
   onConfirm,
 }: BookingConfirmationModalProps) {
   const [grantOption, setGrantOption] = useState<'all' | 'specific' | 'none'>('all');
+  const [folders, setFolders] = useState<FolderWithDisplayPath[]>([]);
   const [files, setFiles] = useState<SharedFile[]>([]);
+  const [selectedFolderIds, setSelectedFolderIds] = useState<Set<string>>(new Set());
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set());
   const [loadingResources, setLoadingResources] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const { showModal } = useModal();
+  const { profile } = useAuth();
+  const audienceLower = getProviderAudienceLabel(profile?.role, false).toLowerCase();
+  const audiencePlural = getProviderAudienceLabel(profile?.role, true);
 
   const sessionTime = new Date(booking.session_date);
   const endTime = new Date(sessionTime.getTime() + booking.duration_minutes * 60000);
@@ -76,10 +83,14 @@ export default function BookingConfirmationModal({
     async function loadProviderResources() {
       setLoadingResources(true);
       try {
-        const loadedFiles = await getFiles({ uploadedBy: providerId });
+        const [loadedFolders, loadedFiles] = await Promise.all([
+          getAllProviderFolders(providerId),
+          getFiles({ uploadedBy: providerId }),
+        ]);
+        setFolders(loadedFolders);
         setFiles(loadedFiles);
-        // By default select all if switching to specific
-        setSelectedFileIds(new Set(loadedFiles.map(f => f.id)));
+        setSelectedFolderIds(new Set(loadedFolders.map(f => f.id)));
+        setSelectedFileIds(new Set());
       } catch (err) {
         console.error('Failed to load resources for booking confirmation:', err);
       } finally {
@@ -88,6 +99,15 @@ export default function BookingConfirmationModal({
     }
     loadProviderResources();
   }, [providerId]);
+
+  const toggleFolder = (id: string) => {
+    setSelectedFolderIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const toggleFile = (id: string) => {
     setSelectedFileIds(prev => {
@@ -105,10 +125,14 @@ export default function BookingConfirmationModal({
       if (grantOption === 'all') {
         await grantStudentResourceAccess(booking.customer.id, { grantAll: true, providerId });
       } else if (grantOption === 'specific') {
-        await grantStudentResourceAccess(booking.customer.id, { fileIds: Array.from(selectedFileIds), providerId });
+        await grantStudentResourceAccess(booking.customer.id, {
+          folderIds: Array.from(selectedFolderIds),
+          fileIds: Array.from(selectedFileIds),
+          providerId,
+        });
       } else {
         // Option 'none'
-        await grantStudentResourceAccess(booking.customer.id, { grantAll: false, fileIds: [], providerId });
+        await grantStudentResourceAccess(booking.customer.id, { grantAll: false, folderIds: [], fileIds: [], providerId });
       }
 
       // 2. Call parent to confirm booking status
@@ -174,7 +198,7 @@ export default function BookingConfirmationModal({
               <CheckCircle2 size={22} color="#16a34a" /> Confirm Link &amp; Resource Access
             </h2>
             <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-              Review the prospective student's request and specify which resources they can access.
+              Review the prospective {audienceLower}&apos;s request and specify which folders or files they can access.
             </p>
           </div>
           <button
@@ -322,7 +346,7 @@ export default function BookingConfirmationModal({
               Resource Access Permissions
             </label>
             <p style={{ fontSize: '0.82rem', color: '#64748b', margin: '0 0 0.75rem 0' }}>
-              Choose which resources this student will be able to view and download in their SharedDrive.
+              Choose which folders and files this {audienceLower} will be able to view and download in their SharedDrive.
             </p>
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
@@ -349,10 +373,10 @@ export default function BookingConfirmationModal({
                 />
                 <div>
                   <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <BookOpen size={16} color="#16a34a" /> Grant access to all my student resources <span style={{ fontSize: '0.72rem', background: '#dcfce7', color: '#15803d', padding: '1px 6px', borderRadius: '8px' }}>Recommended</span>
+                    <BookOpen size={16} color="#16a34a" /> Grant access to all my {audienceLower} resources <span style={{ fontSize: '0.72rem', background: '#dcfce7', color: '#15803d', padding: '1px 6px', borderRadius: '8px' }}>Recommended</span>
                   </div>
                   <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
-                    The student will be able to access all current and future resources uploaded with "Students Only" or "Public" visibility.
+                    The {audienceLower} will be able to access all current and future resources uploaded with "{audiencePlural} Only" or "Public" visibility.
                   </div>
                 </div>
               </label>
@@ -380,15 +404,15 @@ export default function BookingConfirmationModal({
                 />
                 <div style={{ width: '100%' }}>
                   <div style={{ fontWeight: 700, fontSize: '0.9rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                    <Edit3 size={16} color="#0284c7" /> Select specific resources
+                    <FolderOpen size={16} color="#265336" /> Select specific folders or files
                   </div>
                   <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
-                    Grant access only to chosen study materials, past papers, or recordings.
+                    Share chosen folders (including future files added to them) or individual materials.
                   </div>
                 </div>
               </label>
 
-              {/* Specific Resource Checklist Drawer */}
+              {/* Specific Folders & Files Checklist Drawer */}
               {grantOption === 'specific' && (
                 <div
                   style={{
@@ -396,74 +420,137 @@ export default function BookingConfirmationModal({
                     background: '#f8fafc',
                     borderRadius: '10px',
                     border: '1px solid #cbd5e1',
-                    maxHeight: '220px',
+                    maxHeight: '260px',
                     overflowY: 'auto',
                   }}
                 >
                   {loadingResources ? (
                     <div style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontSize: '0.85rem' }}>
-                      Loading your resources...
+                      Loading your folders and files...
                     </div>
-                  ) : files.length === 0 ? (
+                  ) : folders.length === 0 && files.length === 0 ? (
                     <div style={{ padding: '1rem', textAlign: 'center', color: '#64748b', fontSize: '0.85rem' }}>
-                      You have not uploaded any resources to your SharedDrive yet.
+                      You have not created any folders or uploaded any resources yet.
                     </div>
                   ) : (
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingBottom: '0.4rem', borderBottom: '1px solid #e2e8f0', fontSize: '0.78rem', color: '#64748b' }}>
-                        <span>{selectedFileIds.size} of {files.length} items selected</span>
-                        <div style={{ display: 'flex', gap: '0.5rem' }}>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedFileIds(new Set(files.map(f => f.id)))}
-                            style={{ border: 'none', background: 'none', color: '#0284c7', cursor: 'pointer', fontWeight: 600, fontSize: '0.78rem' }}
-                          >
-                            Select All
-                          </button>
-                          <span>•</span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedFileIds(new Set())}
-                            style={{ border: 'none', background: 'none', color: '#64748b', cursor: 'pointer', fontSize: '0.78rem' }}
-                          >
-                            Clear
-                          </button>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
+                      {folders.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.76rem', fontWeight: 700, color: '#151E17' }}>
+                            <span>Folders ({selectedFolderIds.size}/{folders.length})</span>
+                            <div style={{ display: 'flex', gap: '0.45rem', fontWeight: 600 }}>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFolderIds(new Set(folders.map(f => f.id)))}
+                                style={{ border: 'none', background: 'none', color: '#265336', cursor: 'pointer', fontWeight: 700, fontSize: '0.75rem' }}
+                              >
+                                Select All
+                              </button>
+                              <span>&middot;</span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFolderIds(new Set())}
+                                style={{ border: 'none', background: 'none', color: '#64748b', cursor: 'pointer', fontSize: '0.75rem' }}
+                              >
+                                Clear
+                              </button>
+                            </div>
+                          </div>
+                          {folders.map(folder => {
+                            const count = (folder.file_count ?? 0) + (folder.subfolder_count ?? 0);
+                            return (
+                              <label
+                                key={folder.id}
+                                style={{
+                                  display: 'flex',
+                                  alignItems: 'center',
+                                  gap: '0.6rem',
+                                  padding: '0.45rem 0.55rem',
+                                  background: '#ffffff',
+                                  borderRadius: '6px',
+                                  border: '1px solid #e2e8f0',
+                                  cursor: 'pointer',
+                                  fontSize: '0.83rem',
+                                }}
+                              >
+                                <input
+                                  type="checkbox"
+                                  checked={selectedFolderIds.has(folder.id)}
+                                  onChange={() => toggleFolder(folder.id)}
+                                  style={{ accentColor: '#265336' }}
+                                />
+                                <span style={{ color: '#265336', display: 'flex', alignItems: 'center' }}>
+                                  <FolderOpen size={16} />
+                                </span>
+                                <span style={{ flex: 1, fontWeight: 600, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                  {folder.display_path}
+                                </span>
+                                <span style={{ fontSize: '0.72rem', color: '#64748b', flexShrink: 0 }}>
+                                  {count} {count === 1 ? 'item' : 'items'}
+                                </span>
+                              </label>
+                            );
+                          })}
                         </div>
-                      </div>
+                      )}
 
-                      {/* Files checklist */}
-                      {files.map(file => (
-                        <label
-                          key={file.id}
-                          style={{
-                            display: 'flex',
-                            alignItems: 'center',
-                            gap: '0.6rem',
-                            padding: '0.4rem 0.5rem',
-                            background: '#ffffff',
-                            borderRadius: '6px',
-                            border: '1px solid #e2e8f0',
-                            cursor: 'pointer',
-                            fontSize: '0.83rem',
-                          }}
-                        >
-                          <input
-                            type="checkbox"
-                            checked={selectedFileIds.has(file.id)}
-                            onChange={() => toggleFile(file.id)}
-                            style={{ accentColor: '#0284c7' }}
-                          />
-                          <span style={{ color: '#0284c7', display: 'flex', alignItems: 'center' }}>
-                            {getIconForType(file.file_type)}
-                          </span>
-                          <span style={{ flex: 1, fontWeight: 600, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                            {file.title}
-                          </span>
-                          <span style={{ fontSize: '0.75rem', color: '#94a3b8', flexShrink: 0 }}>
-                            {formatFileSize(file.file_size_bytes)}
-                          </span>
-                        </label>
-                      ))}
+                      {files.length > 0 && (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '0.4rem' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', paddingTop: folders.length > 0 ? '0.4rem' : 0, borderTop: folders.length > 0 ? '1px solid #e2e8f0' : 'none', fontSize: '0.76rem', fontWeight: 700, color: '#151E17' }}>
+                            <span>Individual Files ({selectedFileIds.size}/{files.length})</span>
+                            <div style={{ display: 'flex', gap: '0.45rem', fontWeight: 600 }}>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFileIds(new Set(files.map(f => f.id)))}
+                                style={{ border: 'none', background: 'none', color: '#265336', cursor: 'pointer', fontWeight: 700, fontSize: '0.75rem' }}
+                              >
+                                Select All
+                              </button>
+                              <span>&middot;</span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFileIds(new Set())}
+                                style={{ border: 'none', background: 'none', color: '#64748b', cursor: 'pointer', fontSize: '0.75rem' }}
+                              >
+                                Clear
+                              </button>
+                            </div>
+                          </div>
+
+                          {files.map(file => (
+                            <label
+                              key={file.id}
+                              style={{
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: '0.6rem',
+                                padding: '0.4rem 0.55rem',
+                                background: '#ffffff',
+                                borderRadius: '6px',
+                                border: '1px solid #e2e8f0',
+                                cursor: 'pointer',
+                                fontSize: '0.83rem',
+                              }}
+                            >
+                              <input
+                                type="checkbox"
+                                checked={selectedFileIds.has(file.id)}
+                                onChange={() => toggleFile(file.id)}
+                                style={{ accentColor: '#265336' }}
+                              />
+                              <span style={{ color: '#265336', display: 'flex', alignItems: 'center' }}>
+                                {getIconForType(file.file_type)}
+                              </span>
+                              <span style={{ flex: 1, fontWeight: 600, color: '#1e293b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                {file.title}
+                              </span>
+                              <span style={{ fontSize: '0.75rem', color: '#94a3b8', flexShrink: 0 }}>
+                                {formatFileSize(file.file_size_bytes)}
+                              </span>
+                            </label>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
                 </div>
@@ -495,7 +582,7 @@ export default function BookingConfirmationModal({
                     <Lock size={16} color="#64748b" /> Confirm booking link only (no resource access)
                   </div>
                   <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.2rem' }}>
-                    The student can join your session, but will not see your uploaded resources until you grant access later.
+                    The {audienceLower} can join your session, but will not see your uploaded resources until you grant access later.
                   </div>
                 </div>
               </label>
@@ -528,7 +615,13 @@ export default function BookingConfirmationModal({
             type="button"
             className="btn btn-primary"
             onClick={handleApprove}
-            disabled={submitting || (grantOption === 'specific' && selectedFileIds.size === 0 && files.length > 0)}
+            disabled={
+              submitting ||
+              (grantOption === 'specific' &&
+                selectedFolderIds.size === 0 &&
+                selectedFileIds.size === 0 &&
+                (folders.length > 0 || files.length > 0))
+            }
             style={{
               padding: '0.6rem 1.5rem',
               fontSize: '0.9rem',

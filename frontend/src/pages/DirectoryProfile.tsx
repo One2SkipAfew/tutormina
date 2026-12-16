@@ -50,7 +50,7 @@ export default function DirectoryProfile() {
               visitor_id: currentUser.id,
               provider_id: id
             });
-          } catch (err) {
+          } catch {
             // ignore unique constraint violations silently
           }
         }

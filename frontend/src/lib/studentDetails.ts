@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient';
+import { summariseFile } from './aiApi';
 import type { StudentDetails, StudentType } from '../types/lms';
 
 const DOCUMENT_BUCKET = 'shared-drive';
@@ -56,13 +57,10 @@ export async function uploadStudentDocument(file: File): Promise<string> {
 
 export async function extractDocumentInsights(file: File): Promise<string> {
   try {
-    const formData = new FormData();
-    formData.append('file', file);
-    const res = await fetch('/api/summarise-file', { method: 'POST', body: formData });
-    if (res.ok) {
-      const data = await res.json();
-      return data.summary as string;
-    }
+    // Goes through the shared client: correct base URL in production (the old '/api/...' path is
+    // only a Vite dev proxy, so on Netlify it returned the SPA's index.html) and the auth token.
+    const data = await summariseFile(file);
+    if (data.summary) return data.summary;
   } catch {
     // Fall through to the same demo-mode placeholder AIInsights.tsx uses when the ai-api
     // service isn't reachable - the endpoint itself is still a TODO stub either way.

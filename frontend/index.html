@@ -3,12 +3,26 @@
 
 <head>
   <meta charset="UTF-8" />
-  <link rel="icon" type="image/png" href="/logo.png" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <!-- viewport-fit=cover exposes env(safe-area-inset-*) for notched phones; interactive-widget makes
+       Android resize the layout (not just overlay it) when the on-screen keyboard opens, so chat
+       composers stay visible. -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
+  <meta name="theme-color" content="#265336" />
+
+  <!-- Favicons -->
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=2" />
+  <link rel="icon" type="image/png" sizes="48x48" href="/favicon-48x48.png?v=2" />
+  <link rel="icon" type="image/png" sizes="192x192" href="/favicon-192x192.png?v=2" />
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=2" />
+
+  <!-- Typography (TutorMina Redesign) -->
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&family=Source+Code+Pro:wght@500&family=Wix+Madefor+Display:wght@600;700&display=swap" rel="stylesheet" />
 
   <!-- Primary Meta Tags -->
-  <title>TutorMina - The AI-Powered Learning Platform for Tutors, Coaches & Students</title>
-  <meta name="title" content="TutorMina - The AI-Powered Learning Platform for Tutors, Coaches & Students" />
+  <title>TutorMina — Expert Tutors, Executive Coaches &amp; AI Study Tools</title>
+  <meta name="title" content="TutorMina — Expert Tutors, Executive Coaches &amp; AI Study Tools" />
   <meta name="description"
     content="TutorMina empowers professionals to deliver world-class education. Manage bookings, share resources securely, and leverage AI to transcribe, summarize, and fact-check live sessions automatically." />
   <meta name="keywords"
@@ -21,7 +35,7 @@
   <meta property="og:title" content="TutorMina - The AI-Powered Learning Platform" />
   <meta property="og:description"
     content="Manage bookings, share resources securely, and leverage AI to automatically transcribe, summarize, and fact-check your live coaching and tutoring sessions." />
-  <meta property="og:image" content="https://tutormina.africa/logo.png" />
+  <meta property="og:image" content="https://tutormina.africa/logo.png?v=2" />
 
   <!-- Twitter -->
   <meta property="twitter:card" content="summary_large_image" />
@@ -29,7 +43,7 @@
   <meta property="twitter:title" content="TutorMina - The AI-Powered Learning Platform" />
   <meta property="twitter:description"
     content="Manage bookings, share resources securely, and leverage AI to automatically transcribe, summarize, and fact-check your live coaching and tutoring sessions." />
-  <meta property="twitter:image" content="https://tutormina.africa/logo.png" />
+  <meta property="twitter:image" content="https://tutormina.africa/logo.png?v=2" />
 
   <!-- Google Analytics 4 (gtag.js) -->
   <script async src="https://www.googletagmanager.com/gtag/js?id=G-G2RHMRENS0"></script>

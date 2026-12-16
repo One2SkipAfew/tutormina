@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
-import type { UserRole } from '../../types/lms';
+import type { LearnerType, UserRole } from '../../types/lms';
 import { getAdminDashboardStats, getRecentAdminActivity, type AdminActivityItem } from '../../lib/admin';
 
 import { getMyStudents } from '../../lib/students';
@@ -153,8 +153,11 @@ async function getAggregatedActivity(userId: string, role: UserRole): Promise<Ac
   bookings?.forEach(b => {
     const isProvider = role === 'tutor' || role === 'coach';
     const otherParty = isProvider ? b.customer : b.provider;
-    const name = Array.isArray(otherParty) ? otherParty[0] : otherParty;
-    const fullName = name ? `${(name as any).first_name} ${(name as any).last_name}` : 'Unknown';
+    const name = (Array.isArray(otherParty) ? otherParty[0] : otherParty) as
+      | { first_name?: string | null; last_name?: string | null }
+      | null
+      | undefined;
+    const fullName = `${name?.first_name ?? ''} ${name?.last_name ?? ''}`.trim() || 'Unknown';
     
     items.push({
       id: `booking-${b.id}`,
@@ -241,7 +244,7 @@ function getQuickActionsForRole(role: UserRole): QuickAction[] {
   ];
 }
 
-function getWelcomeMessage(role: UserRole, name: string, isParentMode: boolean): { title: React.ReactNode; subtitle: string } {
+function getWelcomeMessage(role: UserRole, name: string, isParentMode: boolean, learnerType?: LearnerType | null): { title: React.ReactNode; subtitle: string } {
   if (isParentMode) {
     return {
       title: <span style={{display:'inline-flex',alignItems:'center',gap:'0.4rem'}}>Welcome back, {name} <Users size={28} /></span>,
@@ -264,6 +267,12 @@ function getWelcomeMessage(role: UserRole, name: string, isParentMode: boolean):
     return {
       title: <span style={{display:'inline-flex',alignItems:'center',gap:'0.4rem'}}>Welcome back, {name} <Shield size={28} /></span>,
       subtitle: 'Review professional applications and oversee platform accounts.',
+    };
+  }
+  if (learnerType === 'client') {
+    return {
+      title: <span style={{display:'inline-flex',alignItems:'center',gap:'0.4rem'}}>Welcome back, {name}! <Handshake size={28} /></span>,
+      subtitle: 'Access your coaching resources, track your sessions, and explore AI-powered tools.',
     };
   }
   return {
@@ -303,7 +312,6 @@ export default function DashboardHome() {
   const navigate = useNavigate();
   const { profile, isParentMode } = useAuth();
   const role = profile?.role ?? 'customer';
-  const zone = role === 'tutor' ? 'tutor' : role === 'coach' ? 'coach' : role === 'admin' ? 'admin' : 'student';
   const firstName = profile?.first_name ?? 'there';
 
   const [adminStats, setAdminStats] = useState<StatItem[] | null>(null);
@@ -351,38 +359,60 @@ export default function DashboardHome() {
 
   const stats = role === 'admin' ? (adminStats ?? getStatsForRole(role)) : (liveStats ?? getStatsForRole(role));
   const quickActions = getQuickActionsForRole(role);
-  const welcome = getWelcomeMessage(role, firstName, isParentMode);
+  const welcome = getWelcomeMessage(role, firstName, isParentMode, profile?.learner_type);
 
   return (
     <div className="animate-slide-up">
       {role !== 'admin' && <SessionCompletionPrompt />}
       {/* Welcome Header */}
-      <div className="dashboard-page-header">
-        <h1 className="dashboard-page-title">{welcome.title}</h1>
-        <p className="dashboard-page-subtitle">{welcome.subtitle}</p>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: '1rem', marginBottom: '1.75rem' }}>
+        <div className="dashboard-page-header" style={{ marginBottom: 0 }}>
+          <h1 className="dashboard-page-title">{welcome.title}</h1>
+          <p className="dashboard-page-subtitle">{welcome.subtitle}</p>
+        </div>
+        {role === 'customer' && (
+          <button
+            className="btn btn-primary"
+            onClick={() => navigate('/directory')}
+            style={{ padding: '0.7rem 1.4rem', fontSize: '0.9rem' }}
+          >
+            <Calendar size={17} /> Book a Session
+          </button>
+        )}
       </div>
 
       {/* Stats Grid */}
       <div className="stats-grid">
-        {stats.map((stat, i) => (
-          <div
-            className="stat-card"
-            key={i}
-            role={stat.to ? 'button' : undefined}
-            tabIndex={stat.to ? 0 : undefined}
-            onClick={stat.to ? () => navigate(stat.to!) : undefined}
-            onKeyDown={stat.to ? (e) => { if (e.key === 'Enter') navigate(stat.to!); } : undefined}
-            style={stat.to ? { cursor: 'pointer' } : undefined}
-          >
-            <div className="stat-card-header">
-              <div className={`stat-card-icon ${zone}`}>
-                {stat.icon}
+        {stats.map((stat, i) => {
+          const cardPalette = [
+            { bg: '#E2EFE6', color: '#143520', tag: 'Updated', tagColor: '#265336' },
+            { bg: '#DBE1FF', color: '#00174B', tag: 'Schedule', tagColor: '#265336' },
+            { bg: '#FFEDE6', color: '#6B1A00', tag: 'Weekly Goal', tagColor: '#C03B0E' },
+            { bg: '#DCF5DC', color: '#0A3810', tag: 'On Track', tagColor: '#1B6D24' },
+          ][i % 4];
+          return (
+            <div
+              className="stat-card"
+              key={i}
+              role={stat.to ? 'button' : undefined}
+              tabIndex={stat.to ? 0 : undefined}
+              onClick={stat.to ? () => navigate(stat.to!) : undefined}
+              onKeyDown={stat.to ? (e) => { if (e.key === 'Enter') navigate(stat.to!); } : undefined}
+              style={stat.to ? { cursor: 'pointer' } : undefined}
+            >
+              <div className="stat-card-header">
+                <div className="stat-card-icon" style={{ background: cardPalette.bg, color: cardPalette.color }}>
+                  {stat.icon}
+                </div>
+                <span style={{ fontSize: '0.78rem', fontWeight: 600, color: cardPalette.tagColor }}>
+                  {cardPalette.tag}
+                </span>
               </div>
+              <div className="stat-card-value">{stat.value}</div>
+              <div className="stat-card-label">{stat.label}</div>
             </div>
-            <div className="stat-card-value">{stat.value}</div>
-            <div className="stat-card-label">{stat.label}</div>
-          </div>
-        ))}
+          );
+        })}
       </div>
 
       {/* Quick Actions */}
@@ -391,43 +421,48 @@ export default function DashboardHome() {
           <h3 className="content-panel-title">Quick Actions</h3>
         </div>
         <div className="content-panel-body">
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.75rem' }}>
-            {quickActions.map((action, i) => (
-              <a
-                key={i}
-                href={action.to}
-                style={{
-                  display: 'flex',
-                  alignItems: 'flex-start',
-                  gap: '0.75rem',
-                  padding: '1rem',
-                  borderRadius: '10px',
-                  border: '1px solid rgba(0,0,0,0.06)',
-                  textDecoration: 'none',
-                  color: 'inherit',
-                  transition: 'all 0.2s',
-                  background: '#fafafa',
-                }}
-                onMouseOver={e => {
-                  (e.currentTarget as HTMLElement).style.boxShadow = 'var(--shadow-md)';
-                  (e.currentTarget as HTMLElement).style.transform = 'translateY(-2px)';
-                }}
-                onMouseOut={e => {
-                  (e.currentTarget as HTMLElement).style.boxShadow = 'none';
-                  (e.currentTarget as HTMLElement).style.transform = 'translateY(0)';
-                }}
-              >
-                <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: `var(--zone-${zone})` }}>{action.icon}</span>
-                <div>
-                  <div style={{ fontWeight: 600, fontSize: '0.9rem', marginBottom: '0.2rem' }}>
-                    {action.label}
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '0.85rem' }}>
+            {quickActions.map((action, i) => {
+              const isAi = action.to.includes('ai-insights');
+              return (
+                <a
+                  key={i}
+                  href={action.to}
+                  style={{
+                    display: 'flex',
+                    flexDirection: 'column',
+                    gap: '0.45rem',
+                    padding: '1rem',
+                    borderRadius: '10px',
+                    border: '1px solid var(--color-outline-variant)',
+                    textDecoration: 'none',
+                    color: 'inherit',
+                    transition: 'border-color 0.15s, background-color 0.15s, transform 0.15s',
+                    background: isAi ? 'var(--color-surface-low)' : '#FFFFFF',
+                  }}
+                  onMouseOver={e => {
+                    (e.currentTarget as HTMLElement).style.borderColor = isAi ? '#C03B0E' : '#265336';
+                    (e.currentTarget as HTMLElement).style.background = isAi ? '#FFEDE6' : '#E2EFE6';
+                    (e.currentTarget as HTMLElement).style.transform = 'translateY(-1px)';
+                  }}
+                  onMouseOut={e => {
+                    (e.currentTarget as HTMLElement).style.borderColor = 'var(--color-outline-variant)';
+                    (e.currentTarget as HTMLElement).style.background = isAi ? 'var(--color-surface-low)' : '#FFFFFF';
+                    (e.currentTarget as HTMLElement).style.transform = 'translateY(0)';
+                  }}
+                >
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                    <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', color: isAi ? '#C03B0E' : '#265336' }}>{action.icon}</span>
+                    <div style={{ fontWeight: 600, fontSize: '0.95rem', color: 'var(--color-text-main)' }}>
+                      {action.label}
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', lineHeight: 1.45 }}>
                     {action.description}
                   </div>
-                </div>
-              </a>
-            ))}
+                </a>
+              );
+            })}
           </div>
         </div>
       </div>
@@ -495,38 +530,45 @@ export default function DashboardHome() {
               </div>
             </div>
           ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
               {aggregatedActivity.map((item) => {
-                const iconData = ACTIVITY_ICONS[item.type] || { icon: <Bell size={20} />, color: '#94a3b8', bg: '#f1f5f9' };
+                const iconData = ACTIVITY_ICONS[item.type] || { icon: <Bell size={18} />, color: '#143520', bg: '#E2EFE6' };
                 return (
                   <a
                     key={item.id}
                     href={item.link}
                     style={{ 
                       display: 'flex', alignItems: 'center', gap: '0.85rem', 
-                      padding: '0.75rem 1rem', 
-                      borderLeft: `3px solid ${iconData.color}`,
-                      borderBottom: '1px solid rgba(0,0,0,0.04)', 
+                      padding: '0.85rem 1rem', 
+                      border: '1px solid #D5D2C8',
+                      borderRadius: '10px',
                       textDecoration: 'none', color: 'inherit',
-                      backgroundColor: item.isUnread ? 'rgba(0,0,0,0.015)' : '#ffffff',
-                      transition: 'background-color 0.2s ease'
+                      backgroundColor: '#F4F1EA',
+                      transition: 'background-color 0.2s ease, border-color 0.2s ease'
                     }}
-                    onMouseEnter={(e) => e.currentTarget.style.backgroundColor = '#f8fafc'}
-                    onMouseLeave={(e) => e.currentTarget.style.backgroundColor = item.isUnread ? 'rgba(0,0,0,0.015)' : '#ffffff'}
+                    onMouseEnter={(e) => {
+                      e.currentTarget.style.backgroundColor = '#EDE9DF';
+                      e.currentTarget.style.borderColor = '#3E6B4C';
+                    }}
+                    onMouseLeave={(e) => {
+                      e.currentTarget.style.backgroundColor = '#F4F1EA';
+                      e.currentTarget.style.borderColor = '#D5D2C8';
+                    }}
                   >
                     <div style={{
                       display: 'flex', alignItems: 'center', justifyContent: 'center',
-                      width: 36, height: 36, borderRadius: 8,
+                      width: 38, height: 38, borderRadius: 9,
                       backgroundColor: iconData.bg,
-                      color: iconData.color
+                      color: iconData.color,
+                      flexShrink: 0,
                     }}>
                       {iconData.icon}
                     </div>
-                    <div style={{ flex: 1 }}>
-                      <div style={{ fontSize: '0.9rem', color: '#1e293b', fontWeight: item.isUnread ? 600 : 500 }}>{item.title}</div>
-                      {item.description && <div style={{ fontSize: '0.8rem', color: '#64748b', marginTop: '0.15rem' }}>{item.description}</div>}
+                    <div style={{ flex: 1, minWidth: 0 }}>
+                      <div style={{ fontSize: '0.9rem', color: '#151E17', fontWeight: 600 }}>{item.title}</div>
+                      {item.description && <div style={{ fontSize: '0.8rem', color: '#454E46', marginTop: '0.15rem' }}>{item.description}</div>}
                     </div>
-                    <div style={{ fontSize: '0.78rem', color: '#94a3b8', whiteSpace: 'nowrap', fontWeight: 500 }}>
+                    <div style={{ fontSize: '0.76rem', color: '#717971', whiteSpace: 'nowrap', fontWeight: 500, fontFamily: 'var(--font-mono)' }}>
                       {formatRelativeTime(item.timestamp)}
                     </div>
                   </a>

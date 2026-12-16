@@ -119,9 +119,9 @@ export default function SessionRecordings() {
           console.error('Processing failed:', err);
           loadRecordings();
         });
-    } catch (err: any) {
+    } catch (err) {
       console.error('Upload failed:', err);
-      showModal({ type: 'error', title: 'Upload Failed', message: err?.message || 'Upload failed. Please try again.', buttons: [{ label: 'Try Again', variant: 'primary', onClick: 'dismiss' }] });
+      showModal({ type: 'error', title: 'Upload Failed', message: err instanceof Error && err.message ? err.message : 'Upload failed. Please try again.', buttons: [{ label: 'Try Again', variant: 'primary', onClick: 'dismiss' }] });
     } finally {
       setUploading(false);
     }

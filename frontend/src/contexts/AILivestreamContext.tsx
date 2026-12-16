@@ -77,7 +77,7 @@ export function AILivestreamProvider({ children }: { children: ReactNode }) {
       });
       setSessionSummary(response.summary);
       setShowSummaryModal(true);
-    } catch (err: any) {
+    } catch (err) {
       console.error('Summary error:', err);
       showModal({
         type: 'error',

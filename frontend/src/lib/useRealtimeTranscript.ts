@@ -10,7 +10,7 @@
  */
 
 import { useState, useRef, useCallback, useEffect } from 'react';
-import { getWsUrl } from './aiApi';
+import { getAuthenticatedWsUrl } from './aiApi';
 
 export interface TranscriptEntry {
   id: string;
@@ -57,6 +57,20 @@ interface UseRealtimeTranscriptReturn {
 
 const MAX_DURATION_SECONDS = 5400; // 1.5 hours
 
+// TypeScript's lib.dom declares the Web Speech *event* types but not the recognizer itself, so
+// this describes just the slice of the API we use.
+interface SpeechRecognitionLike {
+  continuous: boolean;
+  interimResults: boolean;
+  lang: string;
+  onresult: ((event: SpeechRecognitionEvent) => void) | null;
+  onerror: ((event: SpeechRecognitionErrorEvent) => void) | null;
+  onend: (() => void) | null;
+  start(): void;
+  stop(): void;
+}
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
 export function useRealtimeTranscript(): UseRealtimeTranscriptReturn {
   const [transcriptEntries, setTranscriptEntries] = useState<TranscriptEntry[]>([]);
   const [interimText, setInterimText] = useState('');
@@ -70,9 +84,9 @@ export function useRealtimeTranscript(): UseRealtimeTranscriptReturn {
   const wsRef = useRef<WebSocket | null>(null);
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioContextRef = useRef<AudioContext | null>(null);
-  const processorRef = useRef<any>(null);
+  const processorRef = useRef<AudioWorkletNode | null>(null);
   const durationTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const isPausedRef = useRef(false);
 
   // Keep ref in sync with state for use inside callbacks
@@ -162,7 +176,7 @@ export function useRealtimeTranscript(): UseRealtimeTranscriptReturn {
 
       mediaStreamRef.current = mixedStream;
 
-      const ws = new WebSocket(getWsUrl());
+      const ws = new WebSocket(await getAuthenticatedWsUrl());
       wsRef.current = ws;
 
       return new Promise((resolve) => {
@@ -258,10 +272,12 @@ export function useRealtimeTranscript(): UseRealtimeTranscriptReturn {
   }, [cleanupAudio]);
 
   const startWebSpeech = useCallback((): boolean => {
-    const SpeechRecognition = (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    if (!SpeechRecognition) return false;
+    // Chrome and Safari only ship the prefixed constructor, which lib.dom doesn't declare.
+    const speechWindow = window as Window & { SpeechRecognition?: SpeechRecognitionCtor; webkitSpeechRecognition?: SpeechRecognitionCtor };
+    const SpeechRecognitionImpl = speechWindow.SpeechRecognition || speechWindow.webkitSpeechRecognition;
+    if (!SpeechRecognitionImpl) return false;
 
-    const recognition = new SpeechRecognition();
+    const recognition = new SpeechRecognitionImpl();
     recognition.continuous = true;
     recognition.interimResults = true;
     recognition.lang = 'en-US';

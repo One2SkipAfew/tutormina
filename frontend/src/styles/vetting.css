@@ -128,3 +128,19 @@
   font-size: 0.85rem;
   white-space: nowrap;
 }
+
+/* Touch devices: the tag "x" was a ~9x16px target. Grow the hit area without changing the chip's look. */
+@media (hover: none) and (pointer: coarse) {
+  .vetting-tag {
+    padding-right: 0.25rem;
+  }
+
+  .vetting-tag button {
+    min-width: 32px;
+    min-height: 32px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 1.15rem;
+  }
+}

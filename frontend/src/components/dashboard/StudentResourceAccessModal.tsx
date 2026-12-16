@@ -1,10 +1,27 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import type { SharedFile } from '../../types/lms';
-import { formatFileSize } from '../../types/lms';
-import { getFiles, grantStudentResourceAccess, getStudentResourceGrants } from '../../lib/sharedDrive';
-import { useModal } from '../../contexts/NotificationContext';
+import { formatFileSize, getProviderAudienceLabel } from '../../types/lms';
 import {
-  FileText, Film, Edit3, Book, BookOpen, Mic, Paperclip, X, Lock, CheckCircle2,
+  getFiles,
+  getAllProviderFolders,
+  grantStudentResourceAccess,
+  getStudentResourceGrants,
+  type FolderWithDisplayPath,
+} from '../../lib/sharedDrive';
+import { useModal, useToast } from '../../contexts/NotificationContext';
+import { useAuth } from '../../contexts/AuthContext';
+import {
+  FileText,
+  Film,
+  Edit3,
+  Book,
+  BookOpen,
+  Mic,
+  Paperclip,
+  FolderOpen,
+  X,
+  Lock,
+  CheckCircle2,
 } from 'lucide-react';
 
 interface StudentResourceAccessModalProps {
@@ -27,36 +44,49 @@ const getIconForType = (type: string, size = 16) => {
 };
 
 /**
- * Lets a professional review and change what one student can see, at any time — not just at the
- * moment a booking is confirmed. Access is grant-based: a student sees nothing from this
- * professional unless it is granted here.
+ * Lets a tutor or coach review and change which folders and/or individual files
+ * a student or client can access at any time.
  */
 export default function StudentResourceAccessModal({
-  student, providerId, onClose, onSaved,
+  student,
+  providerId,
+  onClose,
+  onSaved,
 }: StudentResourceAccessModalProps) {
+  const { profile } = useAuth();
+  const audienceLower = getProviderAudienceLabel(profile?.role, false).toLowerCase();
+
   const [grantOption, setGrantOption] = useState<'all' | 'specific' | 'none'>('none');
+  const [folders, setFolders] = useState<FolderWithDisplayPath[]>([]);
   const [files, setFiles] = useState<SharedFile[]>([]);
+  const [selectedFolderIds, setSelectedFolderIds] = useState<Set<string>>(new Set());
   const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const { showModal } = useModal();
+  const { showToast } = useToast();
 
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [loadedFiles, grants] = await Promise.all([
+      const [loadedFolders, loadedFiles, grants] = await Promise.all([
+        getAllProviderFolders(providerId),
         getFiles({ uploadedBy: providerId }),
         getStudentResourceGrants(student.id, providerId),
       ]);
+      setFolders(loadedFolders);
       setFiles(loadedFiles);
       if (grants.grantAll) {
         setGrantOption('all');
-        setSelectedFileIds(new Set(loadedFiles.map((f) => f.id)));
-      } else if (grants.fileIds.length > 0) {
+        setSelectedFolderIds(new Set());
+        setSelectedFileIds(new Set());
+      } else if (grants.folderIds.length > 0 || grants.fileIds.length > 0) {
         setGrantOption('specific');
+        setSelectedFolderIds(new Set(grants.folderIds));
         setSelectedFileIds(new Set(grants.fileIds));
       } else {
         setGrantOption('none');
+        setSelectedFolderIds(new Set());
         setSelectedFileIds(new Set());
       }
     } catch (err) {
@@ -71,7 +101,46 @@ export default function StudentResourceAccessModal({
     }
   }, [providerId, student.id, showModal]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    void load();
+  }, [load]);
+
+  // Any folder whose ancestor is checked is automatically covered too
+  const coveredFolderMap = useMemo(() => {
+    const byId = new Map(folders.map((f) => [f.id, f]));
+    const coveredBy = new Map<string, string>(); // folderId -> covering folder name
+    folders.forEach((f) => {
+      if (selectedFolderIds.has(f.id)) {
+        coveredBy.set(f.id, f.display_path);
+        return;
+      }
+      let curr = f.parent_folder_id ? byId.get(f.parent_folder_id) : undefined;
+      let guard = 0;
+      while (curr && guard < 25) {
+        if (selectedFolderIds.has(curr.id)) {
+          coveredBy.set(f.id, curr.display_path);
+          break;
+        }
+        curr = curr.parent_folder_id ? byId.get(curr.parent_folder_id) : undefined;
+        guard++;
+      }
+    });
+    return coveredBy;
+  }, [folders, selectedFolderIds]);
+
+  const folderNameById = useMemo(
+    () => new Map(folders.map((f) => [f.id, f.display_path])),
+    [folders]
+  );
+
+  const toggleFolder = (id: string) => {
+    setSelectedFolderIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  };
 
   const toggleFile = (id: string) => {
     setSelectedFileIds((prev) => {
@@ -88,10 +157,15 @@ export default function StudentResourceAccessModal({
       if (grantOption === 'all') {
         await grantStudentResourceAccess(student.id, { grantAll: true, providerId });
       } else if (grantOption === 'specific') {
-        await grantStudentResourceAccess(student.id, { fileIds: Array.from(selectedFileIds), providerId });
+        await grantStudentResourceAccess(student.id, {
+          folderIds: Array.from(selectedFolderIds),
+          fileIds: Array.from(selectedFileIds),
+          providerId,
+        });
       } else {
-        await grantStudentResourceAccess(student.id, { grantAll: false, fileIds: [], providerId });
+        await grantStudentResourceAccess(student.id, { grantAll: false, folderIds: [], fileIds: [], providerId });
       }
+      showToast('success', `Updated resource access for ${student.first_name} ${student.last_name}.`);
       onSaved?.();
       onClose();
     } catch (err) {
@@ -107,104 +181,369 @@ export default function StudentResourceAccessModal({
   };
 
   const optionStyle = (active: boolean): React.CSSProperties => ({
-    display: 'flex', alignItems: 'flex-start', gap: '0.6rem', padding: '0.75rem 0.85rem',
-    border: `1.5px solid ${active ? 'var(--color-primary-dark, #4A5D23)' : '#e2e8f0'}`,
-    background: active ? 'rgba(139,183,63,0.08)' : '#fff',
-    borderRadius: '10px', cursor: 'pointer', marginBottom: '0.5rem',
+    display: 'flex',
+    alignItems: 'flex-start',
+    gap: '0.65rem',
+    padding: '0.8rem 0.95rem',
+    border: `1.5px solid ${active ? '#265336' : '#D5D2C8'}`,
+    background: active ? '#E2EFE6' : '#FFFFFF',
+    borderRadius: '10px',
+    cursor: 'pointer',
+    marginBottom: '0.55rem',
+    transition: 'all 0.15s ease',
   });
 
   return (
     <div
       style={{
-        position: 'fixed', inset: 0, backgroundColor: 'rgba(15,23,42,0.65)', backdropFilter: 'blur(4px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 1000, padding: '1rem',
+        position: 'fixed',
+        inset: 0,
+        backgroundColor: 'rgba(21, 30, 23, 0.55)',
+        backdropFilter: 'blur(3px)',
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        zIndex: 1000,
+        padding: '1rem',
       }}
       onClick={onClose}
     >
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: '#fff', borderRadius: '14px', width: '100%', maxWidth: '560px',
-          maxHeight: '90vh', display: 'flex', flexDirection: 'column', overflow: 'hidden',
+          background: '#FFFFFF',
+          border: '1px solid #D5D2C8',
+          borderRadius: '16px',
+          width: '100%',
+          maxWidth: '600px',
+          maxHeight: '90vh',
+          display: 'flex',
+          flexDirection: 'column',
+          overflow: 'hidden',
+          boxShadow: '0 24px 48px rgba(21, 30, 23, 0.22)',
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '1rem 1.25rem', borderBottom: '1px solid #eef1f4' }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            padding: '1.1rem 1.35rem',
+            borderBottom: '1px solid #D5D2C8',
+            background: '#FAF8F3',
+          }}
+        >
           <div>
-            <h3 style={{ margin: 0, fontSize: '1.05rem' }}>Resource access</h3>
-            <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: '#64748b' }}>
-              What {student.first_name} {student.last_name} can see from your library
+            <h3 style={{ margin: 0, fontSize: '1.08rem', fontFamily: 'var(--font-display)', color: '#151E17' }}>
+              Resource Access
+            </h3>
+            <p style={{ margin: '0.2rem 0 0', fontSize: '0.82rem', color: '#454E46' }}>
+              Choose which folders and files {student.first_name} {student.last_name} ({audienceLower}) can view in SharedDrive
             </p>
           </div>
-          <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', padding: '0.25rem' }}>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#454E46', padding: '0.25rem' }}
+          >
             <X size={20} />
           </button>
         </div>
 
-        <div style={{ padding: '1.25rem', overflowY: 'auto', flex: 1 }}>
+        <div style={{ padding: '1.25rem 1.35rem', overflowY: 'auto', flex: 1 }}>
           {loading ? (
-            <p style={{ color: '#64748b' }}>Loading current access…</p>
+            <p style={{ color: '#454E46', fontSize: '0.9rem' }}>Loading current access…</p>
           ) : (
             <>
               <label style={optionStyle(grantOption === 'all')}>
-                <input type="radio" name="grant-option" checked={grantOption === 'all'} onChange={() => setGrantOption('all')} style={{ marginTop: '0.2rem' }} />
+                <input
+                  type="radio"
+                  name="grant-option"
+                  checked={grantOption === 'all'}
+                  onChange={() => setGrantOption('all')}
+                  style={{ marginTop: '0.2rem', accentColor: '#265336' }}
+                />
                 <span>
-                  <span style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                    <CheckCircle2 size={15} /> My whole library
+                  <span style={{ fontWeight: 700, color: '#151E17', display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.9rem' }}>
+                    <CheckCircle2 size={16} color="#265336" /> My whole library
                   </span>
-                  <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    Includes anything you upload later.
+                  <span style={{ fontSize: '0.8rem', color: '#454E46' }}>
+                    Grants access to all published folders and files, including anything you upload later.
                   </span>
                 </span>
               </label>
 
               <label style={optionStyle(grantOption === 'specific')}>
-                <input type="radio" name="grant-option" checked={grantOption === 'specific'} onChange={() => setGrantOption('specific')} style={{ marginTop: '0.2rem' }} />
+                <input
+                  type="radio"
+                  name="grant-option"
+                  checked={grantOption === 'specific'}
+                  onChange={() => setGrantOption('specific')}
+                  style={{ marginTop: '0.2rem', accentColor: '#265336' }}
+                />
                 <span>
-                  <span style={{ fontWeight: 600 }}>Only the files I pick</span>
-                  <span style={{ display: 'block', fontSize: '0.8rem', color: '#64748b' }}>
-                    New uploads stay private until you share them.
+                  <span style={{ fontWeight: 700, color: '#151E17', display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.9rem' }}>
+                    <FolderOpen size={16} color="#265336" /> Specific folders &amp; files I pick
+                  </span>
+                  <span style={{ display: 'block', fontSize: '0.8rem', color: '#454E46' }}>
+                    Share entire folders (including future files added to them) or individual files.
                   </span>
                 </span>
               </label>
 
               <label style={optionStyle(grantOption === 'none')}>
-                <input type="radio" name="grant-option" checked={grantOption === 'none'} onChange={() => setGrantOption('none')} style={{ marginTop: '0.2rem' }} />
+                <input
+                  type="radio"
+                  name="grant-option"
+                  checked={grantOption === 'none'}
+                  onChange={() => setGrantOption('none')}
+                  style={{ marginTop: '0.2rem', accentColor: '#454E46' }}
+                />
                 <span>
-                  <span style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-                    <Lock size={15} /> Nothing
+                  <span style={{ fontWeight: 700, color: '#151E17', display: 'flex', alignItems: 'center', gap: '0.35rem', fontSize: '0.9rem' }}>
+                    <Lock size={15} color="#454E46" /> No access
                   </span>
-                  <span style={{ fontSize: '0.8rem', color: '#64748b' }}>
-                    Revokes any access they currently have.
+                  <span style={{ fontSize: '0.8rem', color: '#454E46' }}>
+                    Revokes any shared folders or files they currently have.
                   </span>
                 </span>
               </label>
 
               {grantOption === 'specific' && (
-                <div style={{ marginTop: '0.85rem', border: '1px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden' }}>
-                  {files.length === 0 ? (
-                    <p style={{ padding: '1rem', margin: 0, fontSize: '0.85rem', color: '#64748b' }}>
-                      You haven't uploaded any resources yet.
-                    </p>
-                  ) : files.map((f) => (
-                    <label key={f.id} style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', padding: '0.6rem 0.8rem', borderBottom: '1px solid #f1f5f9', cursor: 'pointer' }}>
-                      <input type="checkbox" checked={selectedFileIds.has(f.id)} onChange={() => toggleFile(f.id)} />
-                      <span style={{ color: '#64748b', display: 'flex' }}>{getIconForType(f.file_type)}</span>
-                      <span style={{ flex: 1, minWidth: 0 }}>
-                        <span style={{ display: 'block', fontSize: '0.85rem', fontWeight: 500, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{f.title}</span>
-                        <span style={{ fontSize: '0.72rem', color: '#94a3b8' }}>{formatFileSize(f.file_size_bytes)}</span>
-                      </span>
-                    </label>
-                  ))}
+                <div style={{ marginTop: '0.9rem', display: 'flex', flexDirection: 'column', gap: '0.95rem' }}>
+                  {folders.length === 0 && files.length === 0 ? (
+                    <div style={{ padding: '1.1rem', background: '#FAF8F3', border: '1px solid #D5D2C8', borderRadius: '10px', fontSize: '0.85rem', color: '#454E46' }}>
+                      You haven&apos;t created any folders or uploaded any resources yet.
+                    </div>
+                  ) : (
+                    <>
+                      {/* Folders Checklist */}
+                      {folders.length > 0 && (
+                        <div style={{ border: '1px solid #D5D2C8', borderRadius: '10px', overflow: 'hidden', background: '#FFFFFF' }}>
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              padding: '0.55rem 0.85rem',
+                              background: '#F4F1EA',
+                              borderBottom: '1px solid #D5D2C8',
+                              fontSize: '0.78rem',
+                            }}
+                          >
+                            <span style={{ fontWeight: 700, color: '#151E17', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                              <FolderOpen size={14} color="#265336" /> Folders ({selectedFolderIds.size}/{folders.length})
+                            </span>
+                            <div style={{ display: 'inline-flex', gap: '0.5rem', alignItems: 'center' }}>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFolderIds(new Set(folders.map((f) => f.id)))}
+                                style={{ border: 'none', background: 'none', color: '#265336', fontWeight: 700, fontSize: '0.76rem', cursor: 'pointer' }}
+                              >
+                                Select all
+                              </button>
+                              <span style={{ color: '#717971' }}>&middot;</span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFolderIds(new Set())}
+                                style={{ border: 'none', background: 'none', color: '#454E46', fontSize: '0.76rem', cursor: 'pointer' }}
+                              >
+                                Clear
+                              </button>
+                            </div>
+                          </div>
+
+                          <div style={{ maxHeight: '190px', overflowY: 'auto' }}>
+                            {folders.map((folder) => {
+                              const isDirect = selectedFolderIds.has(folder.id);
+                              const coveringParent = !isDirect ? coveredFolderMap.get(folder.id) : undefined;
+                              const totalItems = (folder.file_count ?? 0) + (folder.subfolder_count ?? 0);
+
+                              return (
+                                <label
+                                  key={folder.id}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.65rem',
+                                    padding: '0.62rem 0.85rem',
+                                    borderBottom: '1px solid #EDE9DF',
+                                    cursor: 'pointer',
+                                    background: isDirect ? '#FAFDFB' : '#FFFFFF',
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isDirect || Boolean(coveringParent)}
+                                    disabled={Boolean(coveringParent)}
+                                    onChange={() => toggleFolder(folder.id)}
+                                    style={{ accentColor: '#265336' }}
+                                  />
+                                  <span
+                                    style={{
+                                      width: 28,
+                                      height: 28,
+                                      borderRadius: '7px',
+                                      background: '#3E6B4C',
+                                      color: '#FFEDE6',
+                                      display: 'inline-flex',
+                                      alignItems: 'center',
+                                      justifyContent: 'center',
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    <FolderOpen size={15} />
+                                  </span>
+                                  <span style={{ flex: 1, minWidth: 0 }}>
+                                    <span style={{ display: 'block', fontSize: '0.85rem', fontWeight: 600, color: '#151E17', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                      {folder.display_path}
+                                    </span>
+                                    <span style={{ fontSize: '0.73rem', color: '#454E46' }}>
+                                      {coveringParent
+                                        ? `Included via "${coveringParent}"`
+                                        : folder.description || 'Shares all published files inside this folder'}
+                                    </span>
+                                  </span>
+                                  <span
+                                    style={{
+                                      padding: '0.15rem 0.5rem',
+                                      borderRadius: '999px',
+                                      background: '#F4F1EA',
+                                      border: '1px solid #D5D2C8',
+                                      fontSize: '0.68rem',
+                                      fontWeight: 600,
+                                      color: '#454E46',
+                                      fontFamily: 'var(--font-mono)',
+                                      flexShrink: 0,
+                                    }}
+                                  >
+                                    {totalItems} {totalItems === 1 ? 'item' : 'items'}
+                                  </span>
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+
+                      {/* Individual Files Checklist */}
+                      {files.length > 0 && (
+                        <div style={{ border: '1px solid #D5D2C8', borderRadius: '10px', overflow: 'hidden', background: '#FFFFFF' }}>
+                          <div
+                            style={{
+                              display: 'flex',
+                              justifyContent: 'space-between',
+                              alignItems: 'center',
+                              padding: '0.55rem 0.85rem',
+                              background: '#F4F1EA',
+                              borderBottom: '1px solid #D5D2C8',
+                              fontSize: '0.78rem',
+                            }}
+                          >
+                            <span style={{ fontWeight: 700, color: '#151E17', display: 'inline-flex', alignItems: 'center', gap: '0.35rem' }}>
+                              <FileText size={14} color="#265336" /> Individual Files ({selectedFileIds.size}/{files.length})
+                            </span>
+                            <div style={{ display: 'inline-flex', gap: '0.5rem', alignItems: 'center' }}>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFileIds(new Set(files.map((f) => f.id)))}
+                                style={{ border: 'none', background: 'none', color: '#265336', fontWeight: 700, fontSize: '0.76rem', cursor: 'pointer' }}
+                              >
+                                Select all
+                              </button>
+                              <span style={{ color: '#717971' }}>&middot;</span>
+                              <button
+                                type="button"
+                                onClick={() => setSelectedFileIds(new Set())}
+                                style={{ border: 'none', background: 'none', color: '#454E46', fontSize: '0.76rem', cursor: 'pointer' }}
+                              >
+                                Clear
+                              </button>
+                            </div>
+                          </div>
+
+                          <div style={{ maxHeight: '210px', overflowY: 'auto' }}>
+                            {files.map((f) => {
+                              const coveringFolder = f.folder_id ? coveredFolderMap.get(f.folder_id) : undefined;
+                              const folderLabel = f.folder_id ? folderNameById.get(f.folder_id) : undefined;
+                              const isChecked = selectedFileIds.has(f.id) || Boolean(coveringFolder);
+
+                              return (
+                                <label
+                                  key={f.id}
+                                  style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: '0.6rem',
+                                    padding: '0.58rem 0.85rem',
+                                    borderBottom: '1px solid #EDE9DF',
+                                    cursor: 'pointer',
+                                    background: isChecked ? '#FAFDFB' : '#FFFFFF',
+                                  }}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    checked={isChecked}
+                                    disabled={Boolean(coveringFolder)}
+                                    onChange={() => toggleFile(f.id)}
+                                    style={{ accentColor: '#265336' }}
+                                  />
+                                  <span style={{ color: '#265336', display: 'flex' }}>{getIconForType(f.file_type)}</span>
+                                  <span style={{ flex: 1, minWidth: 0 }}>
+                                    <span style={{ display: 'block', fontSize: '0.84rem', fontWeight: 600, color: '#151E17', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                                      {f.title}
+                                    </span>
+                                    <span style={{ fontSize: '0.72rem', color: '#454E46' }}>
+                                      {formatFileSize(f.file_size_bytes)}
+                                      {folderLabel ? ` · In "${folderLabel}"` : ''}
+                                      {f.visibility === 'private' ? ' · Draft (set to Published to make visible)' : ''}
+                                    </span>
+                                  </span>
+                                  {coveringFolder && (
+                                    <span
+                                      style={{
+                                        padding: '0.14rem 0.5rem',
+                                        borderRadius: '999px',
+                                        background: '#DCF5DC',
+                                        color: '#0A3810',
+                                        fontSize: '0.66rem',
+                                        fontWeight: 700,
+                                        flexShrink: 0,
+                                      }}
+                                    >
+                                      Via folder
+                                    </span>
+                                  )}
+                                </label>
+                              );
+                            })}
+                          </div>
+                        </div>
+                      )}
+                    </>
+                  )}
                 </div>
               )}
             </>
           )}
         </div>
 
-        <div style={{ display: 'flex', gap: '0.6rem', justifyContent: 'flex-end', padding: '1rem 1.25rem', borderTop: '1px solid #eef1f4' }}>
-          <button className="btn btn-outline" onClick={onClose} disabled={saving}>Cancel</button>
-          <button className="btn btn-primary" onClick={handleSave} disabled={saving || loading}>
-            {saving ? 'Saving…' : 'Save access'}
+        <div
+          style={{
+            display: 'flex',
+            gap: '0.65rem',
+            justifyContent: 'flex-end',
+            padding: '1rem 1.35rem',
+            borderTop: '1px solid #D5D2C8',
+            background: '#FAF8F3',
+          }}
+        >
+          <button type="button" className="btn btn-outline" onClick={onClose} disabled={saving}>
+            Cancel
+          </button>
+          <button type="button" className="btn btn-primary" onClick={handleSave} disabled={saving || loading}>
+            {saving ? 'Saving…' : 'Save Access'}
           </button>
         </div>
       </div>

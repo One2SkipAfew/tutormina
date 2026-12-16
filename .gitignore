@@ -12,7 +12,12 @@ node_modules/
 
 # OS Files
 .DS_Store
+._*
+__MACOSX/
 Thumbs.db
+
+# Design mockup source files (production assets live in frontend/public/)
+frontend/src/logo designs/
 
 # IDE
 .vscode/

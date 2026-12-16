@@ -18,13 +18,63 @@
   to = "/index.html"
   status = 200
 
+# Security headers for every response.
+#
+# Deliberately NOT a full Content-Security-Policy or a strict Permissions-Policy: the app embeds
+# Daily.co video (camera/microphone inside an iframe), loads Google Fonts and Google Analytics,
+# and talks to Supabase and the Hugging Face Space. A script-src/connect-src/camera policy written
+# without testing every flow would break those in production. The directives below are the ones that
+# are safe to enforce unconditionally.
+[[headers]]
+  for = "/*"
+  [headers.values]
+    X-Content-Type-Options = "nosniff"
+    Referrer-Policy = "strict-origin-when-cross-origin"
+    # Nobody should embed TutorMina in a frame (clickjacking). frame-ancestors supersedes
+    # X-Frame-Options in modern browsers; both are sent for older ones.
+    X-Frame-Options = "DENY"
+    Content-Security-Policy = "frame-ancestors 'none'; object-src 'none'; base-uri 'self'"
+    Permissions-Policy = "geolocation=(), usb=(), bluetooth=(), serial=()"
+
+# Cache control — ensure new deploys, HTML shell, favicons, and logo take effect immediately,
+# while hashed Vite bundles under /assets/* stay cached immutably.
+[[headers]]
+  for = "/index.html"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/*.webmanifest"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/*.png"
+  [headers.values]
+    Cache-Control = "public, max-age=0, must-revalidate"
+
+[[headers]]
+  for = "/assets/*"
+  [headers.values]
+    Cache-Control = "public, max-age=31536000, immutable"
+
 # ============================================
-# Required Environment Variables (set in Netlify UI → Site settings → Environment variables):
+# Required Environment Variables (set in Netlify UI → Site settings → Environment variables).
+# These are the only variables the frontend reads; see ../DEPLOYMENT.md.
 #
-#   VITE_SUPABASE_URL          = https://<project-ref>.supabase.co
-#   VITE_SUPABASE_ANON_KEY     = <your supabase anon/public key>
-#   VITE_AI_API_URL            = https://<username>-tutormina-ai.hf.space
-#   VITE_PAYSTACK_PUBLIC_KEY   = pk_live_<your key>
+#   VITE_SUPABASE_URL        = https://<project-ref>.supabase.co
+#   VITE_SUPABASE_ANON_KEY   = <your supabase anon/public key>
+#   VITE_AI_API_URL          = https://<username>-tutormina-ai.hf.space
 #
-# Do NOT set VITE_DAILY_API_KEY — it's a secret and should not be in the client bundle.
+# Optional:
+#   VITE_APP_MODE            = schools   (only for a site that should serve TutorMina Schools)
+#
+# Never put a secret in a VITE_-prefixed variable: Vite bakes those into the public JavaScript.
+# Daily.co, Groq, Deepgram, AssemblyAI, Resend and the Supabase service-role key all live on the
+# Hugging Face Space only.
 # ============================================

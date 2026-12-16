@@ -1,6 +1,7 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabaseClient';
+import { getAuthHeaders } from '../../lib/aiApi';
 import { useAuth } from '../../contexts/AuthContext';
 import type { Profile, ProviderDetails, AvailabilityRule, AvailabilityException, Booking } from '../../types/lms';
 import { getAvailabilityRulesFor, getAvailabilityExceptionsFor, getMyBookingConflicts, updateBooking, type BookingConflict, type BookingWithProvider } from '../../lib/bookings';
@@ -254,11 +255,12 @@ export default function BookingCalendarModal({ provider, onClose, editingBooking
         costStr = `${sym}${provider.provider_details.rate_amount}/hr`;
       }
 
-      await fetch(`${aiApiUrl}/send-booking-email`, {
+      const studentRes = await fetch(`${aiApiUrl}/send-booking-email`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
         body: JSON.stringify({
           to: currentUser.email,
+          recipient_profile_id: currentUser.id,
           student_name: currentUser.first_name,
           provider_name: `${provider.first_name} ${provider.last_name}`,
           provider_image: providerAvatar,
@@ -272,8 +274,12 @@ export default function BookingCalendarModal({ provider, onClose, editingBooking
           login_url: `${window.location.origin}/dashboard/bookings`,
         }),
       });
-    } catch {
+      if (!studentRes.ok) {
+        console.error('Student booking email failed:', studentRes.status, await studentRes.text());
+      }
+    } catch (err) {
       // Non-fatal — booking confirmation email is best-effort.
+      console.error('Student booking email failed:', err);
     }
 
     // Best-effort: let the professional know a new request came in via email too (they
@@ -282,11 +288,14 @@ export default function BookingCalendarModal({ provider, onClose, editingBooking
       const aiApiUrl = import.meta.env.VITE_AI_API_URL || 'http://127.0.0.1:8000';
       const endTime = new Date(sessionDate.getTime() + selectedDuration * 60000);
 
-      await fetch(`${aiApiUrl}/send-booking-email`, {
+      // recipient_profile_id lets the API resolve the coach's address server-side (service
+      // role), so this doesn't depend on `provider.email` being present in the client payload.
+      const providerRes = await fetch(`${aiApiUrl}/send-booking-email`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
         body: JSON.stringify({
-          to: provider.email,
+          to: provider.email || undefined,
+          recipient_profile_id: provider.id,
           student_name: `${currentUser.first_name} ${currentUser.last_name}`,
           provider_name: `${provider.first_name} ${provider.last_name}`,
           date: sessionDate.toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
@@ -300,8 +309,12 @@ export default function BookingCalendarModal({ provider, onClose, editingBooking
           stage: 'requested',
         }),
       });
-    } catch {
+      if (!providerRes.ok) {
+        console.error('Professional booking-request email failed:', providerRes.status, await providerRes.text());
+      }
+    } catch (err) {
       // Non-fatal — professional notification email is best-effort.
+      console.error('Professional booking-request email failed:', err);
     }
   };
 
@@ -349,7 +362,7 @@ export default function BookingCalendarModal({ provider, onClose, editingBooking
           <h2 style={{ margin: 0, fontSize: '1.25rem' }}>
             {isEditing ? 'Edit Booking with' : 'Book Session with'} {provider.first_name} {provider.last_name}
           </h2>
-          <button onClick={onClose} style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', padding: '0.5rem' }}>×</button>
+          <button onClick={onClose} aria-label="Close" style={{ background: 'none', border: 'none', fontSize: '1.5rem', cursor: 'pointer', padding: '0.5rem', minWidth: '44px', minHeight: '44px', flexShrink: 0 }}>×</button>
         </div>
 
         {bookingStatus === 'success' ? (
@@ -418,9 +431,9 @@ export default function BookingCalendarModal({ provider, onClose, editingBooking
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1rem' }}>
                   <h3 style={{ fontSize: '1rem', margin: 0 }}>2. Select Date</h3>
                   <div style={{ display: 'flex', gap: '0.5rem' }}>
-                    <button onClick={() => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1))} style={{ border: 'none', background: '#eee', padding: '0.25rem 0.75rem', borderRadius: '4px', cursor: 'pointer' }}>&lt;</button>
+                    <button onClick={() => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() - 1, 1))} aria-label="Previous month" style={{ border: 'none', background: '#eee', padding: '0.25rem 0.75rem', borderRadius: '4px', cursor: 'pointer', minWidth: '44px', minHeight: '44px' }}>&lt;</button>
                     <span style={{ fontWeight: 600 }}>{currentDate.toLocaleString('default', { month: 'long', year: 'numeric' })}</span>
-                    <button onClick={() => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1))} style={{ border: 'none', background: '#eee', padding: '0.25rem 0.75rem', borderRadius: '4px', cursor: 'pointer' }}>&gt;</button>
+                    <button onClick={() => setCurrentDate(new Date(currentDate.getFullYear(), currentDate.getMonth() + 1, 1))} aria-label="Next month" style={{ border: 'none', background: '#eee', padding: '0.25rem 0.75rem', borderRadius: '4px', cursor: 'pointer', minWidth: '44px', minHeight: '44px' }}>&gt;</button>
                   </div>
                 </div>
 

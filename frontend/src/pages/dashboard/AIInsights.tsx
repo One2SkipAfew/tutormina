@@ -8,7 +8,7 @@ import {
 import {
   FileText, Image as ImageIcon, Globe, Mic, Volume2, Sparkles,
   Search, FileJson, Lightbulb, BookOpen, Tag, ChevronDown,
-  ChevronUp, Loader2, CheckCircle2, Copy, Download,
+  ChevronUp, Loader2, CheckCircle2, Copy, Download, Bookmark,
 } from 'lucide-react';
 import { useModal } from '../../contexts/NotificationContext';
 import { useAuth } from '../../contexts/AuthContext';
@@ -22,17 +22,60 @@ interface ToolDef {
   id: ToolTab;
   label: string;
   icon: React.ReactNode;
-  color: string;
+  iconBg: string;
+  iconColor: string;
   description: string;
 }
 
 const TOOLS: ToolDef[] = [
-  { id: 'text', label: 'Text Tools', icon: <FileText size={24} />, color: '#7c3aed', description: 'Paste any text to get an instant summary, key points and topic analysis.' },
-  { id: 'pdf', label: 'PDF Parser', icon: <FileJson size={24} />, color: '#2563eb', description: 'Upload a PDF to extract its full text, ready for AI analysis.' },
-  { id: 'image', label: 'Image OCR', icon: <ImageIcon size={24} />, color: '#db2777', description: 'Upload a photo or scan to pull out any text it contains — handwriting included.' },
-  { id: 'web', label: 'Web Scraper', icon: <Globe size={24} />, color: '#059669', description: 'Paste a URL to pull in an article or page for analysis.' },
-  { id: 'stt', label: 'Speech to Text', icon: <Mic size={24} />, color: '#d97706', description: 'Upload an audio recording to get a full written transcript.' },
-  { id: 'tts', label: 'Text to Speech', icon: <Volume2 size={24} />, color: '#0891b2', description: 'Turn any written text into natural-sounding spoken audio.' },
+  {
+    id: 'text',
+    label: 'Text Tools',
+    icon: <FileText size={20} />,
+    iconBg: '#FFEDE6',
+    iconColor: '#6B1A00',
+    description: 'Paste any text to get an instant summary, key points and topic analysis.',
+  },
+  {
+    id: 'pdf',
+    label: 'PDF Parser',
+    icon: <FileJson size={20} />,
+    iconBg: '#DBE1FF',
+    iconColor: '#00174B',
+    description: 'Upload a PDF to extract its full text, ready for AI analysis.',
+  },
+  {
+    id: 'image',
+    label: 'Image OCR',
+    icon: <ImageIcon size={20} />,
+    iconBg: '#FFEDE6',
+    iconColor: '#6B1A00',
+    description: 'Upload a photo or scan to pull out any text it contains — handwriting included.',
+  },
+  {
+    id: 'web',
+    label: 'Web Scraper',
+    icon: <Globe size={20} />,
+    iconBg: '#E2EFE6',
+    iconColor: '#143520',
+    description: 'Paste a URL to pull in an article or study page for analysis.',
+  },
+  {
+    id: 'stt',
+    label: 'Speech to Text (SST)',
+    icon: <Mic size={20} />,
+    iconBg: '#FFDCC3',
+    iconColor: '#2F1500',
+    description: 'Upload an audio recording to get a full written transcript.',
+  },
+  {
+    id: 'tts',
+    label: 'Text to Speech',
+    icon: <Volume2 size={20} />,
+    iconBg: '#DCF5DC',
+    iconColor: '#0A3810',
+    description: 'Turn any written text into natural-sounding spoken audio.',
+  },
 ];
 
 interface AnalysisResult {
@@ -67,29 +110,30 @@ function SectionCard({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div style={{ border: `1px solid ${accent}30`, borderRadius: '12px', overflow: 'hidden', marginBottom: '1rem' }}>
+    <div style={{ border: '1px solid #D5D2C8', borderRadius: '12px', overflow: 'hidden', marginBottom: '1rem' }}>
       <button
+        type="button"
         onClick={() => setOpen(o => !o)}
-        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.65rem', padding: '0.85rem 1.1rem', background: `${accent}10`, border: 'none', cursor: 'pointer', textAlign: 'left' }}
+        style={{ width: '100%', display: 'flex', alignItems: 'center', gap: '0.65rem', padding: '0.85rem 1.1rem', background: '#F4F1EA', border: 'none', cursor: 'pointer', textAlign: 'left' }}
       >
         <span style={{ color: accent, display: 'flex' }}>{icon}</span>
-        <span style={{ fontWeight: 700, fontSize: '0.9rem', color: accent, flex: 1 }}>{title}</span>
-        <span style={{ color: accent }}>{open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</span>
+        <span style={{ fontWeight: 700, fontSize: '0.9rem', color: '#151E17', flex: 1 }}>{title}</span>
+        <span style={{ color: '#454E46' }}>{open ? <ChevronUp size={16} /> : <ChevronDown size={16} />}</span>
       </button>
-      {open && <div style={{ padding: '1rem 1.1rem', background: 'white' }}>{children}</div>}
+      {open && <div style={{ padding: '1rem 1.1rem', background: '#FFFFFF', borderTop: '1px solid #D5D2C8' }}>{children}</div>}
     </div>
   );
 }
 
 function InsightItem({ text, index }: { text: string; index: number }) {
-  const colors = ['#7c3aed', '#0ea5e9', '#10b981', '#f59e0b', '#ef4444', '#8b5cf6'];
+  const colors = ['#265336', '#C03B0E', '#3E6B4C', '#904D00', '#0053DB', '#1B6D24'];
   const color = colors[index % colors.length];
   return (
-    <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start', padding: '0.75rem', borderRadius: '8px', background: `${color}08`, border: `1px solid ${color}20`, marginBottom: '0.5rem' }}>
+    <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'flex-start', padding: '0.75rem', borderRadius: '8px', background: '#F4F1EA', border: '1px solid #D5D2C8', marginBottom: '0.5rem' }}>
       <div style={{ minWidth: '24px', height: '24px', borderRadius: '50%', background: color, color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '0.72rem', fontWeight: 700 }}>
         {index + 1}
       </div>
-      <p style={{ margin: 0, fontSize: '0.88rem', lineHeight: 1.6, color: '#1e293b' }}>{text}</p>
+      <p style={{ margin: 0, fontSize: '0.88rem', lineHeight: 1.6, color: '#151E17' }}>{text}</p>
     </div>
   );
 }
@@ -97,15 +141,15 @@ function InsightItem({ text, index }: { text: string; index: number }) {
 function KeyPointItem({ text }: { text: string }) {
   return (
     <div style={{ display: 'flex', gap: '0.6rem', alignItems: 'flex-start', marginBottom: '0.45rem' }}>
-      <CheckCircle2 size={15} style={{ color: '#10b981', marginTop: '2px', flexShrink: 0 }} />
-      <span style={{ fontSize: '0.87rem', lineHeight: 1.55, color: '#334155' }}>{text}</span>
+      <CheckCircle2 size={15} style={{ color: '#265336', marginTop: '2px', flexShrink: 0 }} />
+      <span style={{ fontSize: '0.87rem', lineHeight: 1.55, color: '#151E17' }}>{text}</span>
     </div>
   );
 }
 
 function TopicTag({ label }: { label: string }) {
   return (
-    <span style={{ display: 'inline-block', padding: '0.3rem 0.75rem', borderRadius: '20px', background: 'linear-gradient(135deg, #ede9fe, #ddd6fe)', color: '#5b21b6', fontSize: '0.78rem', fontWeight: 600, margin: '0.25rem', border: '1px solid #c4b5fd' }}>
+    <span style={{ display: 'inline-block', padding: '0.3rem 0.75rem', borderRadius: '999px', background: '#E2EFE6', color: '#143520', fontSize: '0.76rem', fontWeight: 600, margin: '0.2rem', border: '1px solid #C3DEC9' }}>
       {label}
     </span>
   );
@@ -113,7 +157,7 @@ function TopicTag({ label }: { label: string }) {
 
 function LoadingSpinner({ label }: { label: string }) {
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.85rem', padding: '2.5rem', color: '#7c3aed' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '0.85rem', padding: '2.5rem', color: '#265336' }}>
       <Loader2 size={36} style={{ animation: 'spin 1s linear infinite' }} />
       <p style={{ margin: 0, fontWeight: 600, fontSize: '0.9rem' }}>{label}</p>
       <style>{`@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}`}</style>
@@ -136,34 +180,36 @@ function AnalysisResultsPanel({
   if (!hasContent && !hasInsights) return null;
 
   return (
-    <div style={{ borderRadius: '16px', overflow: 'hidden', border: '1px solid rgba(124,58,237,0.2)', marginBottom: '1.5rem', boxShadow: '0 4px 24px rgba(124,58,237,0.08)' }}>
+    <div style={{ borderRadius: '14px', overflow: 'hidden', border: '1px solid #D5D2C8', marginBottom: '1.5rem', background: '#FFFFFF' }}>
       {/* Header */}
-      <div style={{ background: 'linear-gradient(135deg,#7c3aed,#5b21b6)', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: '0.5rem' }}>
+      <div style={{ background: '#1F3F28', padding: '1rem 1.25rem', display: 'flex', alignItems: 'center', gap: '0.75rem', justifyContent: 'space-between', flexWrap: 'wrap', rowGap: '0.5rem' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-          <Sparkles size={20} color="white" />
+          <div style={{ width: 32, height: 32, borderRadius: '8px', background: '#E75526', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+            <Sparkles size={17} color="white" />
+          </div>
           <div>
-            <div style={{ color: 'white', fontWeight: 700, fontSize: '0.95rem' }}>AI Analysis Results</div>
-            {result.sourceLabel && <div style={{ color: 'rgba(255,255,255,0.75)', fontSize: '0.75rem' }}>{result.sourceLabel}</div>}
+            <div style={{ color: 'white', fontWeight: 700, fontSize: '0.95rem', fontFamily: 'var(--font-display)' }}>AI Analysis Results</div>
+            {result.sourceLabel && <div style={{ color: '#B9C9BD', fontSize: '0.75rem' }}>{result.sourceLabel}</div>}
           </div>
         </div>
         <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-          {result.wordCount != null && <span style={{ background: 'rgba(255,255,255,0.15)', color: 'white', padding: '0.2rem 0.6rem', borderRadius: '20px', fontSize: '0.72rem', fontWeight: 600 }}>{result.wordCount.toLocaleString()} words</span>}
-          {result.pageCount != null && <span style={{ background: 'rgba(255,255,255,0.15)', color: 'white', padding: '0.2rem 0.6rem', borderRadius: '20px', fontSize: '0.72rem', fontWeight: 600 }}>{result.pageCount} pages</span>}
+          {result.wordCount != null && <span style={{ background: '#202D24', color: '#F2F6F3', padding: '0.2rem 0.65rem', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>{result.wordCount.toLocaleString()} words</span>}
+          {result.pageCount != null && <span style={{ background: '#202D24', color: '#F2F6F3', padding: '0.2rem 0.65rem', borderRadius: '999px', fontSize: '0.72rem', fontWeight: 600, fontFamily: 'var(--font-mono)' }}>{result.pageCount} pages</span>}
         </div>
       </div>
 
-      <div style={{ padding: '1.25rem', background: '#fafbff' }}>
+      <div style={{ padding: '1.25rem', background: '#FAF8F3' }}>
         {result.audioUrl && <div style={{ marginBottom: '1rem' }}><audio controls src={result.audioUrl} style={{ width: '100%' }} /></div>}
 
         {/* Analyse CTA */}
         {result.extractedText && !hasInsights && !analysing && (
-          <div style={{ background: 'linear-gradient(135deg,#f5f3ff,#ede9fe)', border: '1px dashed #c4b5fd', borderRadius: '12px', padding: '1.75rem', textAlign: 'center', marginBottom: '1rem' }}>
-            <Sparkles size={28} style={{ color: '#7c3aed', marginBottom: '0.5rem' }} />
-            <p style={{ margin: '0 0 0.5rem', color: '#5b21b6', fontWeight: 700, fontSize: '1rem' }}>Content extracted successfully!</p>
-            <p style={{ margin: '0 0 1.25rem', color: '#6d28d9', fontSize: '0.85rem' }}>
+          <div style={{ background: '#E2EFE6', border: '1px dashed #3E6B4C', borderRadius: '12px', padding: '1.75rem', textAlign: 'center', marginBottom: '1rem' }}>
+            <Sparkles size={26} style={{ color: '#265336', marginBottom: '0.5rem' }} />
+            <p style={{ margin: '0 0 0.4rem', color: '#143520', fontWeight: 700, fontSize: '1rem' }}>Content extracted successfully!</p>
+            <p style={{ margin: '0 0 1.25rem', color: '#1F3F28', fontSize: '0.85rem' }}>
               Click below to get an AI-generated summary, numbered insights and key topic analysis.
             </p>
-            <button className="btn btn-primary" onClick={onAnalyse} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
+            <button type="button" className="btn btn-primary" onClick={onAnalyse} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.5rem' }}>
               <Sparkles size={16} /> Analyse with AI
             </button>
           </div>
@@ -175,27 +221,27 @@ function AnalysisResultsPanel({
         {hasInsights && !analysing && (
           <>
             {result.summary && (
-              <SectionCard icon={<BookOpen size={18} />} title="Summary" accent="#7c3aed">
+              <SectionCard icon={<BookOpen size={18} />} title="Summary" accent="#265336">
                 <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '0.5rem' }}>
-                  <button onClick={() => copyText(result.summary!)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#7c3aed', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem' }}>
+                  <button type="button" onClick={() => copyText(result.summary!)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#265336', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem', fontWeight: 600 }}>
                     <Copy size={13} /> Copy
                   </button>
                 </div>
-                <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.75, color: '#1e293b' }}>{result.summary}</p>
+                <p style={{ margin: 0, fontSize: '0.9rem', lineHeight: 1.75, color: '#151E17' }}>{result.summary}</p>
               </SectionCard>
             )}
             {result.keyPoints.length > 0 && (
-              <SectionCard icon={<CheckCircle2 size={18} />} title="Key Points" accent="#0ea5e9">
+              <SectionCard icon={<CheckCircle2 size={18} />} title="Key Points" accent="#1B6D24">
                 {result.keyPoints.map((p, i) => <KeyPointItem key={i} text={p} />)}
               </SectionCard>
             )}
             {result.insights.length > 0 && (
-              <SectionCard icon={<Lightbulb size={18} />} title="AI Insights" accent="#f59e0b">
+              <SectionCard icon={<Lightbulb size={18} />} title="AI Insights" accent="#C03B0E">
                 {result.insights.map((ins, i) => <InsightItem key={i} text={ins} index={i} />)}
               </SectionCard>
             )}
             {result.keyTopics.length > 0 && (
-              <SectionCard icon={<Tag size={18} />} title="Key Topics" accent="#10b981" defaultOpen={false}>
+              <SectionCard icon={<Tag size={18} />} title="Key Topics" accent="#265336" defaultOpen={false}>
                 <div style={{ display: 'flex', flexWrap: 'wrap' }}>
                   {result.keyTopics.map((t, i) => <TopicTag key={i} label={t} />)}
                 </div>
@@ -206,14 +252,15 @@ function AnalysisResultsPanel({
 
         {/* Extracted content */}
         {result.extractedText && (
-          <SectionCard icon={<FileText size={18} />} title="Extracted Content" accent="#64748b" defaultOpen={!hasInsights}>
+          <SectionCard icon={<FileText size={18} />} title="Extracted Content" accent="#454E46" defaultOpen={!hasInsights}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem' }}>
-              <span style={{ fontSize: '0.75rem', color: '#94a3b8' }}>{result.extractedText.split(/\s+/).length.toLocaleString()} words</span>
-              <div style={{ display: 'flex', gap: '0.5rem' }}>
-                <button onClick={() => copyText(result.extractedText!)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem' }}>
+              <span style={{ fontSize: '0.75rem', color: '#717971', fontFamily: 'var(--font-mono)' }}>{result.extractedText.split(/\s+/).length.toLocaleString()} words</span>
+              <div style={{ display: 'flex', gap: '0.65rem' }}>
+                <button type="button" onClick={() => copyText(result.extractedText!)} style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#454E46', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem', fontWeight: 600 }}>
                   <Copy size={13} /> Copy
                 </button>
                 <button
+                  type="button"
                   onClick={() => {
                     const blob = new Blob([result.extractedText!], { type: 'text/plain' });
                     const a = document.createElement('a');
@@ -221,13 +268,13 @@ function AnalysisResultsPanel({
                     a.download = 'extracted-content.txt';
                     a.click();
                   }}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#64748b', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem' }}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#454E46', display: 'flex', alignItems: 'center', gap: '0.3rem', fontSize: '0.78rem', fontWeight: 600 }}
                 >
                   <Download size={13} /> Download
                 </button>
               </div>
             </div>
-            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.85rem', whiteSpace: 'pre-wrap', fontSize: '0.84rem', lineHeight: 1.7, color: '#334155', maxHeight: '320px', overflowY: 'auto' }}>
+            <div style={{ background: '#F4F1EA', border: '1px solid #D5D2C8', borderRadius: '8px', padding: '0.85rem', whiteSpace: 'pre-wrap', fontSize: '0.84rem', lineHeight: 1.7, color: '#151E17', maxHeight: '320px', overflowY: 'auto' }}>
               {result.extractedText}
             </div>
           </SectionCard>
@@ -235,16 +282,16 @@ function AnalysisResultsPanel({
 
         {/* Save note */}
         {(hasInsights || result.extractedText) && (
-          <div style={{ display: 'flex', gap: '0.6rem', marginTop: '1rem', padding: '0.85rem', background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
-            <span style={{ fontSize: '0.82rem', fontWeight: 600, color: '#166534', whiteSpace: 'nowrap' }}>Save results</span>
+          <div style={{ display: 'flex', gap: '0.6rem', marginTop: '1rem', padding: '0.85rem', background: '#E2EFE6', border: '1px solid #C3DEC9', borderRadius: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+            <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#143520', whiteSpace: 'nowrap' }}>Save results</span>
             <input
               type="text"
               value={noteTitle}
               onChange={e => setNoteTitle(e.target.value)}
               placeholder="Give this note a title…"
-              style={{ flex: 1, minWidth: '180px', padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid #bbf7d0', fontSize: '0.85rem', background: 'white' }}
+              style={{ flex: 1, minWidth: '180px', padding: '0.45rem 0.75rem', borderRadius: '8px', border: '1px solid #D5D2C8', fontSize: '0.85rem', background: '#FFFFFF', color: '#151E17' }}
             />
-            <button className="btn btn-primary btn-sm" onClick={onSaveNote} disabled={savingNote || !noteTitle.trim()}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={onSaveNote} disabled={savingNote || !noteTitle.trim()}>
               {savingNote ? 'Saving…' : 'Save as session note'}
             </button>
           </div>
@@ -268,19 +315,28 @@ function FileDropZone({ accept, label, icon, onChange, file }: {
       onDragOver={e => { e.preventDefault(); setDragging(true); }}
       onDragLeave={() => setDragging(false)}
       onDrop={e => { e.preventDefault(); setDragging(false); const f = e.dataTransfer.files[0]; if (f) onChange(f); }}
-      style={{ border: `2px dashed ${dragging ? '#7c3aed' : '#cbd5e1'}`, borderRadius: '12px', padding: '2rem', textAlign: 'center', cursor: 'pointer', background: dragging ? '#f5f3ff' : '#f8fafc', transition: 'all 0.2s', marginBottom: '1rem' }}
+      style={{
+        border: `2px dashed ${dragging ? '#265336' : '#D5D2C8'}`,
+        borderRadius: '12px',
+        padding: '2rem',
+        textAlign: 'center',
+        cursor: 'pointer',
+        background: dragging ? '#E2EFE6' : '#F4F1EA',
+        transition: 'all 0.2s',
+        marginBottom: '1rem',
+      }}
     >
       <input ref={inputRef} type="file" accept={accept} style={{ display: 'none' }} onChange={e => onChange(e.target.files?.[0] || null)} />
-      <div style={{ color: '#7c3aed', marginBottom: '0.5rem', display: 'flex', justifyContent: 'center' }}>{icon}</div>
+      <div style={{ color: '#265336', marginBottom: '0.5rem', display: 'flex', justifyContent: 'center' }}>{icon}</div>
       {file ? (
         <>
-          <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#1e293b', marginBottom: '0.25rem' }}>{file.name}</div>
-          <div style={{ fontSize: '0.78rem', color: '#64748b' }}>{(file.size / 1024).toFixed(1)} KB · Click to change</div>
+          <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#151E17', marginBottom: '0.25rem' }}>{file.name}</div>
+          <div style={{ fontSize: '0.78rem', color: '#454E46' }}>{(file.size / 1024).toFixed(1)} KB · Click to change</div>
         </>
       ) : (
         <>
-          <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#475569', marginBottom: '0.25rem' }}>{label}</div>
-          <div style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Drag & drop or click to browse</div>
+          <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#151E17', marginBottom: '0.25rem' }}>{label}</div>
+          <div style={{ fontSize: '0.78rem', color: '#717971' }}>Drag &amp; drop or click to browse</div>
         </>
       )}
     </div>
@@ -318,7 +374,7 @@ export default function AIInsights() {
     const el = textareaRef.current;
     if (!el) return;
     el.style.height = 'auto';
-    el.style.height = `${Math.max(el.scrollHeight, 90)}px`;
+    el.style.height = `${Math.max(el.scrollHeight, 120)}px`;
   }, [textInput]);
 
   const clearResults = () => setResult(emptyResult());
@@ -415,15 +471,14 @@ export default function AIInsights() {
     setSavingNote(true);
     try {
       await saveSessionNote({ title: noteTitle.trim(), transcript: result.extractedText || textInput || '', summary: result.summary ?? undefined, key_topics: result.keyTopics });
-      
+
       const isProfessional = profile?.role === 'tutor' || profile?.role === 'coach';
-      
+
       if (isProfessional) {
-        // Sync to My Resources as a text file
         const content = `${result.summary ? `Summary:\n${result.summary}\n\n` : ''}${result.keyTopics.length ? `Key Topics:\n${result.keyTopics.join(', ')}\n\n` : ''}Content:\n${result.extractedText || textInput || ''}`;
         const fileBlob = new Blob([content], { type: 'text/plain' });
         const file = new File([fileBlob], `${noteTitle.trim()}.txt`, { type: 'text/plain' });
-        
+
         await uploadFile(file, {
           title: noteTitle.trim(),
           description: 'AI Generated Session Note',
@@ -434,11 +489,11 @@ export default function AIInsights() {
 
       setNoteTitle('');
       loadNotes();
-      
-      const destinationMsg = isProfessional 
-        ? "Check your 'My Resources' section for the notes." 
+
+      const destinationMsg = isProfessional
+        ? "Check your 'My Resources' section for the notes."
         : "Check your Learning Zone for access to the saved material.";
-        
+
       showModal({ type: 'success', title: 'Note Saved', message: destinationMsg, buttons: [{ label: 'Dismiss', variant: 'primary', onClick: 'dismiss' }] });
     } catch (err) {
       handleError(err, 'Saving note');
@@ -460,88 +515,192 @@ export default function AIInsights() {
   return (
     <div className="animate-slide-up">
       <div className="dashboard-page-header">
-        <h1 className="dashboard-page-title">✨ AI Insights</h1>
+        <h1 className="dashboard-page-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+          <Sparkles size={24} color="#C03B0E" /> AI Insights
+        </h1>
         <p className="dashboard-page-subtitle">
-          Extract content from any source, then let AI break it down into summaries, insights and topic analysis.
+          Extract content from any source with OCR &amp; Speech-to-Text, then let TutorMina AI break it down into summaries, insights, and topic analysis.
         </p>
       </div>
 
-      {/* Hero banner */}
-      <div style={{ background: 'linear-gradient(135deg,#7c3aed 0%,#5b21b6 50%,#4c1d95 100%)', borderRadius: '16px', padding: '1.5rem', marginBottom: '1.75rem', display: 'flex', alignItems: 'center', gap: '1.25rem', boxShadow: '0 8px 32px rgba(124,58,237,0.25)', flexWrap: 'wrap', rowGap: '0.75rem' }}>
-        <div style={{ background: 'rgba(255,255,255,0.15)', borderRadius: '14px', padding: '0.85rem', display: 'flex', flexShrink: 0 }}>
-          <Sparkles size={28} color="white" />
-        </div>
-        <div style={{ flex: 1, minWidth: '200px' }}>
-          <div style={{ fontWeight: 700, fontSize: '1rem', color: 'white', marginBottom: '0.3rem' }}>Powered by the latest in AI technology</div>
-          <div style={{ fontSize: '0.82rem', color: 'rgba(255,255,255,0.78)', lineHeight: 1.5 }}>
-            Parse PDFs, extract image text, scrape websites and transcribe audio — then get rich AI summaries, key points and insights instantly.
+      {/* Dark Forest Pine Hero Banner */}
+      <div
+        style={{
+          background: '#1F3F28',
+          borderRadius: '14px',
+          padding: '1.45rem 1.6rem',
+          marginBottom: '1.5rem',
+          border: '1px solid #2B3B30',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'flex-start', gap: '1.1rem', flexWrap: 'wrap' }}>
+          <div
+            style={{
+              width: 48,
+              height: 48,
+              background: '#E75526',
+              borderRadius: '12px',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+            }}
+          >
+            <Sparkles size={24} color="#FFFFFF" />
           </div>
-        </div>
-        <div style={{ display: 'flex', gap: '0.4rem', flexWrap: 'wrap' }}>
-          {['Summary', 'Key Points', 'AI Insights', 'Topics'].map(l => (
-            <span key={l} style={{ background: 'rgba(255,255,255,0.15)', color: 'white', padding: '0.25rem 0.6rem', borderRadius: '20px', fontSize: '0.72rem', fontWeight: 600 }}>{l}</span>
-          ))}
+          <div style={{ flex: 1, minWidth: '220px' }}>
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.05rem', color: '#FFFFFF', marginBottom: '0.25rem' }}>
+              Powered by TutorMina AI
+            </div>
+            <div style={{ fontSize: '0.84rem', color: '#B9C9BD', lineHeight: 1.5, marginBottom: '0.9rem' }}>
+              Parse PDFs, extract handwritten notes with OCR, scrape web articles, and transcribe audio via SST.
+            </div>
+            <div style={{ display: 'flex', gap: '0.45rem', flexWrap: 'wrap' }}>
+              {['Summary', 'Key Points', 'AI Insights', 'Topics'].map((l) => (
+                <span
+                  key={l}
+                  style={{
+                    background: '#162019',
+                    color: '#F2F6F3',
+                    border: '1px solid #2B3B30',
+                    padding: '0.28rem 0.78rem',
+                    borderRadius: '999px',
+                    fontSize: '0.74rem',
+                    fontWeight: 600,
+                  }}
+                >
+                  {l}
+                </span>
+              ))}
+            </div>
+          </div>
         </div>
       </div>
 
-      {/* Tool tiles — these ARE the features. Pick one to see what it does and use it. */}
+      {/* 3x2 Tool Grid */}
       <div
         role="tablist"
         aria-label="AI tools"
-        style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit,minmax(220px,1fr))', gap: '0.85rem', marginBottom: '1.25rem' }}
+        className="ai-tools-grid"
+        style={{ marginBottom: '1.25rem' }}
       >
         {TOOLS.map((tool) => {
           const active = activeTab === tool.id;
           return (
             <button
               key={tool.id}
+              type="button"
               role="tab"
               aria-selected={active}
               onClick={() => handleTabChange(tool.id)}
-              className="content-panel"
               style={{
                 textAlign: 'left',
                 cursor: 'pointer',
-                border: active ? `2px solid ${tool.color}` : '1px solid rgba(0,0,0,0.06)',
-                boxShadow: active ? `0 4px 20px ${tool.color}30` : 'none',
-                background: active ? `${tool.color}08` : '#fff',
-                transition: 'all 0.15s',
-                padding: 0,
+                borderRadius: '12px',
+                border: active ? '1.5px solid #C03B0E' : '1px solid #D5D2C8',
+                background: active ? '#FFEDE6' : '#FFFFFF',
+                transition: 'all 0.15s ease',
+                padding: '1.1rem 1.2rem',
                 font: 'inherit',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: '0.6rem',
               }}
             >
-              <div style={{ padding: '1.1rem 1.25rem', display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
-                  <div style={{ background: `${tool.color}18`, color: tool.color, padding: '0.6rem', borderRadius: '10px', display: 'flex', flexShrink: 0 }}>
-                    {tool.icon}
-                  </div>
-                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: active ? tool.color : '#1e293b' }}>{tool.label}</div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '0.7rem' }}>
+                <div
+                  style={{
+                    width: 36,
+                    height: 36,
+                    borderRadius: '9px',
+                    background: active ? '#C03B0E' : tool.iconBg,
+                    color: active ? '#FFFFFF' : tool.iconColor,
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {tool.icon}
                 </div>
-                <div style={{ fontSize: '0.8rem', color: 'var(--color-text-muted)', lineHeight: 1.5 }}>{tool.description}</div>
+                <div
+                  style={{
+                    fontFamily: 'var(--font-display)',
+                    fontWeight: 700,
+                    fontSize: '0.94rem',
+                    color: active ? '#6B1A00' : '#151E17',
+                  }}
+                >
+                  {tool.label}
+                </div>
+              </div>
+              <div style={{ fontSize: '0.8rem', color: active ? '#6B1A00' : '#454E46', lineHeight: 1.5, opacity: active ? 0.9 : 1 }}>
+                {tool.description}
               </div>
             </button>
           );
         })}
       </div>
 
-      {/* Selected-tool intro + input panel */}
+      {/* Selected-tool workspace panel */}
       <div className="content-panel" style={{ marginBottom: '1.5rem', overflow: 'hidden' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', padding: '0.9rem 1.25rem', background: `${activeTool.color}10`, borderBottom: `1px solid ${activeTool.color}25` }}>
-          <span style={{ color: activeTool.color, display: 'flex' }}>{activeTool.icon}</span>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            gap: '0.75rem',
+            padding: '0.95rem 1.25rem',
+            background: '#FFEDE6',
+            borderBottom: '1px solid #D5D2C8',
+          }}
+        >
+          <span style={{ color: '#6B1A00', display: 'flex' }}>{activeTool.icon}</span>
           <div>
-            <div style={{ fontWeight: 700, fontSize: '0.9rem', color: activeTool.color }}>{activeTool.label}</div>
-            <div style={{ fontSize: '0.78rem', color: 'var(--color-text-muted)' }}>{activeTool.description}</div>
+            <div style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '0.94rem', color: '#6B1A00' }}>
+              {activeTool.label}
+            </div>
+            <div style={{ fontSize: '0.78rem', color: '#454E46' }}>{activeTool.description}</div>
           </div>
         </div>
         <div className="content-panel-body">
           {activeTab === 'text' && (
             <>
-              <textarea ref={textareaRef} value={textInput} onChange={e => setTextInput(e.target.value)} placeholder="Paste any text here — articles, notes, transcripts, essays…" style={{ width: '100%', padding: '0.85rem', borderRadius: '10px', border: '1px solid #e2e8f0', fontFamily: 'inherit', resize: 'none', fontSize: '0.88rem', lineHeight: 1.6, minHeight: '90px' }} />
-              <div style={{ display: 'flex', gap: '0.65rem', marginTop: '0.85rem', flexWrap: 'wrap' }}>
-                <button className="btn btn-primary btn-sm" onClick={handleSummariseText} disabled={loading || !textInput.trim()} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+              <textarea
+                ref={textareaRef}
+                value={textInput}
+                onChange={e => setTextInput(e.target.value)}
+                placeholder="Paste any text here — articles, notes, transcripts, essays…"
+                style={{
+                  width: '100%',
+                  padding: '0.9rem 1rem',
+                  borderRadius: '10px',
+                  border: '1px solid #D5D2C8',
+                  background: '#F4F1EA',
+                  color: '#151E17',
+                  fontFamily: 'inherit',
+                  resize: 'vertical',
+                  fontSize: '0.88rem',
+                  lineHeight: 1.6,
+                  minHeight: '120px',
+                }}
+              />
+              <div style={{ display: 'flex', gap: '0.65rem', marginTop: '0.95rem', flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn btn-primary"
+                  onClick={handleSummariseText}
+                  disabled={loading || !textInput.trim()}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.86rem', padding: '0.6rem 1.25rem' }}
+                >
                   <Sparkles size={15} /> {loading ? 'Analysing…' : 'Summarise & Analyse'}
                 </button>
-                <button className="btn btn-outline btn-sm" onClick={handleExtractTopicsText} disabled={loading || !textInput.trim()} style={{ display: 'flex', alignItems: 'center', gap: '0.45rem' }}>
+                <button
+                  type="button"
+                  className="btn btn-outline"
+                  onClick={handleExtractTopicsText}
+                  disabled={loading || !textInput.trim()}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.86rem', padding: '0.6rem 1.15rem' }}
+                >
                   <Search size={15} /> Extract Topics
                 </button>
               </div>
@@ -549,52 +708,64 @@ export default function AIInsights() {
           )}
           {activeTab === 'pdf' && (
             <>
-              <FileDropZone accept=".pdf" label="Drop a PDF here" icon={<FileJson size={36} />} onChange={setSelectedFile} file={selectedFile} />
-              <button className="btn btn-primary btn-sm" onClick={handleParsePdf} disabled={loading || !selectedFile} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <FileDropZone accept=".pdf" label="Drop a PDF here" icon={<FileJson size={34} />} onChange={setSelectedFile} file={selectedFile} />
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleParsePdf} disabled={loading || !selectedFile} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
                 <FileJson size={15} /> {loading ? 'Parsing…' : 'Parse PDF'}
               </button>
             </>
           )}
           {activeTab === 'image' && (
             <>
-              <FileDropZone accept="image/*" label="Drop an image (JPG, PNG, WEBP…)" icon={<ImageIcon size={36} />} onChange={setSelectedFile} file={selectedFile} />
-              <button className="btn btn-primary btn-sm" onClick={handleExtractImage} disabled={loading || !selectedFile} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <FileDropZone accept="image/*" label="Drop an image (JPG, PNG, WEBP…)" icon={<ImageIcon size={34} />} onChange={setSelectedFile} file={selectedFile} />
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleExtractImage} disabled={loading || !selectedFile} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
                 <ImageIcon size={15} /> {loading ? 'Extracting…' : 'Extract Text (OCR)'}
               </button>
             </>
           )}
           {activeTab === 'web' && (
             <>
-              <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.5rem', color: '#374151' }}>Website URL</label>
-              <input type="url" value={urlInput} onChange={e => setUrlInput(e.target.value)} placeholder="https://example.com/article" style={{ width: '100%', padding: '0.85rem', borderRadius: '10px', border: '1px solid #e2e8f0', fontSize: '0.88rem', marginBottom: '0.85rem' }} />
-              <button className="btn btn-primary btn-sm" onClick={handleScrapeUrl} disabled={loading || !urlInput.trim()} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <label style={{ display: 'block', fontWeight: 600, fontSize: '0.84rem', marginBottom: '0.45rem', color: '#151E17' }}>Website URL</label>
+              <input
+                type="url"
+                value={urlInput}
+                onChange={e => setUrlInput(e.target.value)}
+                placeholder="https://example.com/article"
+                style={{ width: '100%', padding: '0.8rem 0.95rem', borderRadius: '10px', border: '1px solid #D5D2C8', background: '#F4F1EA', color: '#151E17', fontSize: '0.88rem', marginBottom: '0.9rem' }}
+              />
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleScrapeUrl} disabled={loading || !urlInput.trim()} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
                 <Globe size={15} /> {loading ? 'Scraping…' : 'Scrape Website'}
               </button>
             </>
           )}
           {activeTab === 'stt' && (
             <>
-              <FileDropZone accept="audio/*" label="Drop an audio file (MP3, WAV, M4A…)" icon={<Mic size={36} />} onChange={setSelectedFile} file={selectedFile} />
-              <button className="btn btn-primary btn-sm" onClick={handleSpeechToText} disabled={loading || !selectedFile} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <FileDropZone accept="audio/*" label="Drop an audio file (MP3, WAV, M4A…)" icon={<Mic size={34} />} onChange={setSelectedFile} file={selectedFile} />
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleSpeechToText} disabled={loading || !selectedFile} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
                 <Mic size={15} /> {loading ? 'Transcribing…' : 'Transcribe Audio'}
               </button>
             </>
           )}
           {activeTab === 'tts' && (
             <>
-              <label style={{ display: 'block', fontWeight: 600, fontSize: '0.85rem', marginBottom: '0.5rem', color: '#374151' }}>Text to convert to speech</label>
-              <textarea value={textInput} onChange={e => setTextInput(e.target.value)} placeholder="Enter the text you want to hear…" rows={5} style={{ width: '100%', padding: '0.85rem', borderRadius: '10px', border: '1px solid #e2e8f0', fontFamily: 'inherit', resize: 'vertical', fontSize: '0.88rem' }} />
-              <div style={{ marginTop: '0.85rem' }}>
-                <button className="btn btn-primary btn-sm" onClick={handleTextToSpeech} disabled={loading || !textInput.trim()} style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <label style={{ display: 'block', fontWeight: 600, fontSize: '0.84rem', marginBottom: '0.45rem', color: '#151E17' }}>Text to convert to speech</label>
+              <textarea
+                value={textInput}
+                onChange={e => setTextInput(e.target.value)}
+                placeholder="Enter the text you want to hear…"
+                rows={5}
+                style={{ width: '100%', padding: '0.85rem 1rem', borderRadius: '10px', border: '1px solid #D5D2C8', background: '#F4F1EA', color: '#151E17', fontFamily: 'inherit', resize: 'vertical', fontSize: '0.88rem' }}
+              />
+              <div style={{ marginTop: '0.9rem' }}>
+                <button type="button" className="btn btn-primary btn-sm" onClick={handleTextToSpeech} disabled={loading || !textInput.trim()} style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem' }}>
                   <Volume2 size={15} /> {loading ? 'Generating…' : 'Generate Audio'}
                 </button>
               </div>
             </>
           )}
           {loading && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginTop: '1rem', color: '#7c3aed' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', marginTop: '1rem', color: '#265336' }}>
               <Loader2 size={16} style={{ animation: 'spin 1s linear infinite' }} />
-              <span style={{ fontSize: '0.85rem', fontWeight: 500 }}>Processing…</span>
+              <span style={{ fontSize: '0.85rem', fontWeight: 600 }}>Processing…</span>
             </div>
           )}
         </div>
@@ -611,24 +782,28 @@ export default function AIInsights() {
       {savedNotes.length > 0 && (
         <div className="content-panel">
           <div className="content-panel-header">
-            <h3 className="content-panel-title">Saved Sessions ({savedNotes.length})</h3>
+            <h3 className="content-panel-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+              <Bookmark size={17} color="#265336" /> Saved Sessions ({savedNotes.length})
+            </h3>
           </div>
-          <div className="content-panel-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.6rem' }}>
+          <div className="content-panel-body" style={{ display: 'flex', flexDirection: 'column', gap: '0.65rem' }}>
             {savedNotes.map((note) => {
               const isOpen = expandedNote === note.id;
               return (
-                <div key={note.id} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden', background: '#fff' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.75rem 0.9rem', flexWrap: 'wrap' }}>
+                <div key={note.id} style={{ border: '1px solid #D5D2C8', borderRadius: '10px', overflow: 'hidden', background: '#F4F1EA' }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', padding: '0.8rem 1rem', flexWrap: 'wrap' }}>
                     <button
+                      type="button"
                       onClick={() => setExpandedNote(isOpen ? null : note.id)}
                       style={{ flex: 1, minWidth: '160px', background: 'none', border: 'none', textAlign: 'left', cursor: 'pointer', padding: 0, font: 'inherit' }}
                     >
-                      <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#1e293b' }}>{note.title}</div>
-                      <div style={{ fontSize: '0.75rem', color: '#94a3b8' }}>
+                      <div style={{ fontWeight: 600, fontSize: '0.9rem', color: '#151E17' }}>{note.title}</div>
+                      <div style={{ fontSize: '0.75rem', color: '#717971', fontFamily: 'var(--font-mono)' }}>
                         {new Date(note.created_at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}
                       </div>
                     </button>
                     <button
+                      type="button"
                       className="btn btn-outline btn-sm"
                       onClick={() => setExpandedNote(isOpen ? null : note.id)}
                       aria-expanded={isOpen}
@@ -636,17 +811,18 @@ export default function AIInsights() {
                       {isOpen ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
                     </button>
                     <button
+                      type="button"
                       className="btn btn-outline btn-sm"
-                      style={{ color: '#c5221f', borderColor: '#f3b3ac' }}
+                      style={{ color: '#93000A', borderColor: '#FFDAD6' }}
                       onClick={() => handleDeleteNote(note.id)}
                     >
                       Delete
                     </button>
                   </div>
                   {isOpen && (
-                    <div style={{ padding: '0 0.9rem 0.9rem', borderTop: '1px solid #f1f5f9' }}>
+                    <div style={{ padding: '0 1rem 1rem', borderTop: '1px solid #D5D2C8', background: '#FFFFFF' }}>
                       {note.summary && (
-                        <p style={{ fontSize: '0.85rem', lineHeight: 1.7, color: '#334155', marginTop: '0.75rem' }}>{note.summary}</p>
+                        <p style={{ fontSize: '0.85rem', lineHeight: 1.7, color: '#151E17', marginTop: '0.75rem' }}>{note.summary}</p>
                       )}
                       {note.key_topics && note.key_topics.length > 0 && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '0.35rem', marginTop: '0.5rem' }}>
@@ -654,14 +830,15 @@ export default function AIInsights() {
                         </div>
                       )}
                       {note.transcript && (
-                        <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '0.75rem', whiteSpace: 'pre-wrap', fontSize: '0.8rem', lineHeight: 1.65, color: '#475569', maxHeight: '240px', overflowY: 'auto', marginTop: '0.75rem' }}>
+                        <div style={{ background: '#F4F1EA', border: '1px solid #D5D2C8', borderRadius: '8px', padding: '0.75rem', whiteSpace: 'pre-wrap', fontSize: '0.8rem', lineHeight: 1.65, color: '#151E17', maxHeight: '240px', overflowY: 'auto', marginTop: '0.75rem' }}>
                           {note.transcript}
                         </div>
                       )}
                       <div style={{ marginTop: '0.75rem', display: 'flex', justifyContent: 'flex-end' }}>
                         <button
+                          type="button"
                           className="btn btn-outline btn-sm"
-                          style={{ display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#64748b' }}
+                          style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem' }}
                           onClick={() => {
                             const content = `${note.summary ? `Summary:\n${note.summary}\n\n` : ''}${note.key_topics && note.key_topics.length ? `Key Topics:\n${note.key_topics.join(', ')}\n\n` : ''}Transcript:\n${note.transcript || ''}`;
                             const blob = new Blob([content], { type: 'text/plain' });
@@ -682,7 +859,6 @@ export default function AIInsights() {
           </div>
         </div>
       )}
-
     </div>
   );
 }

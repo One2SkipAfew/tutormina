@@ -41,7 +41,29 @@ export async function getMessageableContacts(): Promise<Profile[]> {
   }
   contacts.delete(user.id);
 
-  return Array.from(contacts.values());
+  const contactList = Array.from(contacts.values());
+  const providerContactIds = contactList
+    .filter((c) => c.role === 'tutor' || c.role === 'coach')
+    .map((c) => c.id);
+
+  if (providerContactIds.length > 0) {
+    const { data: provDetails } = await supabase
+      .from('provider_details')
+      .select('profile_id, avatar_url')
+      .in('profile_id', providerContactIds);
+
+    const avatarMap = new Map<string, string>();
+    (provDetails ?? []).forEach((pd: { profile_id: string; avatar_url: string | null }) => {
+      if (pd.avatar_url) avatarMap.set(pd.profile_id, pd.avatar_url);
+    });
+
+    return contactList.map((c) => ({
+      ...c,
+      avatar_url: avatarMap.get(c.id) || c.avatar_url || null,
+    }));
+  }
+
+  return contactList;
 }
 
 // ============ CONVERSATIONS ============
@@ -104,25 +126,91 @@ export async function getConversations(): Promise<Conversation[]> {
     c.participant_one_id === user.id ? c.participant_two_id : c.participant_one_id
   );
 
-  const [{ data: profiles, error: profilesError }, { data: lastMessages, error: messagesError }] =
-    await Promise.all([
-      supabase.from('profiles').select('*').in('id', otherIds),
-      supabase
-        .from('messages')
-        .select('conversation_id, body, sender_id, read_at')
-        .in('conversation_id', conversations.map((c) => c.id))
-        .order('created_at', { ascending: false }),
-    ]);
+  const uniqueOtherIds = Array.from(new Set(otherIds));
+
+  const [
+    { data: profiles, error: profilesError },
+    { data: lastMessages, error: messagesError },
+    { data: providerDetailsData },
+    { data: studentDetailsData },
+    { data: bookingsData },
+  ] = await Promise.all([
+    supabase.from('profiles').select('*').in('id', uniqueOtherIds),
+    supabase
+      .from('messages')
+      .select('conversation_id, body, sender_id, read_at, created_at')
+      .in('conversation_id', conversations.map((c) => c.id))
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('provider_details')
+      .select('profile_id, avatar_url, qualifications, specialties')
+      .in('profile_id', uniqueOtherIds),
+    supabase
+      .from('student_details')
+      .select('profile_id, grade, school_name, course_of_study, institution_name, occupation')
+      .in('profile_id', uniqueOtherIds),
+    supabase
+      .from('bookings')
+      .select('customer_id, provider_id, session_date, status')
+      .or(`customer_id.eq.${user.id},provider_id.eq.${user.id}`)
+      .neq('status', 'cancelled')
+      .order('session_date', { ascending: false }),
+  ]);
 
   if (profilesError) throw profilesError;
   if (messagesError) throw messagesError;
 
   const profileById = new Map((profiles ?? []).map((p) => [p.id, p as Profile]));
+
+  type MiniProviderDetail = {
+    profile_id: string;
+    avatar_url: string | null;
+    qualifications: string | null;
+    specialties: string[] | null;
+  };
+  const providerDetailsById = new Map<string, MiniProviderDetail>(
+    ((providerDetailsData ?? []) as MiniProviderDetail[]).map((pd) => [pd.profile_id, pd])
+  );
+
+  type MiniStudentDetail = {
+    profile_id: string;
+    grade: string | null;
+    school_name: string | null;
+    course_of_study: string | null;
+    institution_name: string | null;
+    occupation: string | null;
+  };
+  const studentDetailsById = new Map<string, MiniStudentDetail>(
+    ((studentDetailsData ?? []) as MiniStudentDetail[]).map((sd) => [sd.profile_id, sd])
+  );
+
+  // Compute next upcoming or most recent session per counterparty
+  const nowMs = Date.now();
+  const bookingsByOther = new Map<string, { lastPast?: string; nextUpcoming?: string }>();
+  ((bookingsData ?? []) as { customer_id: string; provider_id: string; session_date: string; status: string }[]).forEach((b) => {
+    const counterparty = b.customer_id === user.id ? b.provider_id : b.customer_id;
+    if (!counterparty || counterparty === user.id) return;
+    const entry = bookingsByOther.get(counterparty) ?? {};
+    const t = new Date(b.session_date).getTime();
+    if (t >= nowMs && (b.status === 'confirmed' || b.status === 'pending')) {
+      // bookingsData is ordered DESC, so keep overwriting to end up with the soonest upcoming date
+      entry.nextUpcoming = b.session_date;
+    } else if (!entry.lastPast) {
+      entry.lastPast = b.session_date;
+    }
+    bookingsByOther.set(counterparty, entry);
+  });
+
+  const formatShortSessionDate = (iso: string) =>
+    new Date(iso).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+
   const previewByConversation = new Map<string, string>();
+  const latestMsgTimeByConversation = new Map<string, string>();
   const unreadByConversation = new Map<string, number>();
-  for (const m of lastMessages ?? []) {
+  for (const m of (lastMessages ?? []) as { conversation_id: string; body: string; sender_id: string; read_at: string | null; created_at: string }[]) {
     if (!previewByConversation.has(m.conversation_id)) {
       previewByConversation.set(m.conversation_id, m.body);
+      latestMsgTimeByConversation.set(m.conversation_id, m.created_at);
     }
     if (m.sender_id !== user.id && !m.read_at) {
       unreadByConversation.set(m.conversation_id, (unreadByConversation.get(m.conversation_id) ?? 0) + 1);
@@ -132,10 +220,53 @@ export async function getConversations(): Promise<Conversation[]> {
   return conversations.map((c) => {
     const otherId = c.participant_one_id === user.id ? c.participant_two_id : c.participant_one_id;
     const other = profileById.get(otherId);
+    const provDetail = providerDetailsById.get(otherId);
+    const studDetail = studentDetailsById.get(otherId);
+    const sessionInfo = bookingsByOther.get(otherId);
+
+    const avatarUrl = provDetail?.avatar_url || other?.avatar_url || null;
+
+    // Build rich summary subtitle (e.g. "ICF / COMENSA Certified · Last session 11 Dec 2026")
+    const summaryParts: string[] = [];
+    if (other?.role === 'coach' || other?.role === 'tutor') {
+      if (provDetail?.qualifications?.trim()) {
+        summaryParts.push(provDetail.qualifications.trim());
+      } else if (provDetail?.specialties && provDetail.specialties.length > 0) {
+        summaryParts.push(provDetail.specialties.slice(0, 2).join(', '));
+      } else {
+        summaryParts.push(other.role === 'coach' ? 'Certified Coach' : 'Vetted Tutor');
+      }
+    } else if (other?.role === 'customer') {
+      if (studDetail?.grade) {
+        summaryParts.push(`Grade ${studDetail.grade}${studDetail.school_name ? ` (${studDetail.school_name})` : ''}`);
+      } else if (studDetail?.course_of_study || studDetail?.institution_name) {
+        summaryParts.push([studDetail.course_of_study, studDetail.institution_name].filter(Boolean).join(' · '));
+      } else if (studDetail?.occupation) {
+        summaryParts.push(studDetail.occupation);
+      }
+    } else if (other?.role === 'admin') {
+      summaryParts.push('TutorMina Support Team');
+    }
+
+    if (sessionInfo?.lastPast) {
+      summaryParts.push(`Last session ${formatShortSessionDate(sessionInfo.lastPast)}`);
+    } else if (sessionInfo?.nextUpcoming) {
+      summaryParts.push(`Next session ${formatShortSessionDate(sessionInfo.nextUpcoming)}`);
+    }
+
+    const fullName = other ? `${other.first_name ?? ''} ${other.last_name ?? ''}`.trim() || 'Unknown' : 'Unknown';
+
     return {
       ...c,
-      other_participant_name: other ? `${other.first_name} ${other.last_name}` : 'Unknown',
+      last_message_at: c.last_message_at || latestMsgTimeByConversation.get(c.id) || c.created_at,
+      other_participant_id: otherId,
+      other_participant_name: fullName,
+      other_participant_first_name: other?.first_name ?? '',
+      other_participant_last_name: other?.last_name ?? '',
       other_participant_role: other?.role,
+      other_participant_learner_type: other?.learner_type ?? null,
+      other_participant_avatar_url: avatarUrl,
+      other_participant_subtitle: summaryParts.join(' · '),
       last_message_preview: previewByConversation.get(c.id),
       unread_count: unreadByConversation.get(c.id) ?? 0,
     } as Conversation;

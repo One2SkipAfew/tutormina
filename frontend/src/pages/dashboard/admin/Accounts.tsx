@@ -164,7 +164,7 @@ export default function Accounts() {
   return (
     <div className="admin-page">
       <h2>Manage Accounts</h2>
-      <p className="admin-page-subtitle">Suspend, block, reactivate, or deactivate student and professional accounts.</p>
+      <p className="admin-page-subtitle">Suspend, block, reactivate, or deactivate student, client, and professional accounts.</p>
 
       {error && <div className="admin-error">{error}</div>}
 
@@ -200,7 +200,7 @@ export default function Accounts() {
               <tr key={a.id}>
                 <td>{a.first_name} {a.last_name}</td>
                 <td>{a.email}</td>
-                <td>{getRoleDisplayName(a.role)}</td>
+                <td>{getRoleDisplayName(a.role, a.learner_type)}</td>
                 <td><span className={`admin-status-badge admin-status-${a.status}`}>{a.status}</span></td>
                 <td className="admin-table-actions">
                   <button className="btn btn-outline btn-sm" onClick={() => openEdit(a)}>Edit</button>

@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient';
-import { AI_API_BASE } from './aiApi';
+import { AI_API_BASE, getAuthHeaders } from './aiApi';
 import type { ProviderDetails, WorkExperience, ProfessionalReference } from '../types/lms';
 
 const PHOTO_BUCKET = 'professional-photos';
@@ -207,7 +207,7 @@ export async function submitApplication(): Promise<void> {
   try {
     await fetch(`${AI_API_BASE}/send-application-email`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
       body: JSON.stringify({
         to: user.email,
         subject: 'We’ve received your TutorMina application',

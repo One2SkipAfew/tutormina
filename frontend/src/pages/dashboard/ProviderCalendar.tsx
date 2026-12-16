@@ -2,8 +2,9 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../../contexts/AuthContext';
 import { supabase } from '../../lib/supabaseClient';
+import { getAuthHeaders } from '../../lib/aiApi';
 import type { Booking, AvailabilityRule, AvailabilityException, AvailabilityFrequency, StudentDetails } from '../../types/lms';
-import { getZoneColor } from '../../types/lms';
+import { getZoneColor, getProviderAudienceLabel } from '../../types/lms';
 import { getStudentTypeLabels } from '../../lib/studentDetails';
 import {
   getMyAvailabilityRules,
@@ -181,7 +182,8 @@ export default function ProviderCalendar() {
   };
   const availDeleteBtnStyle: React.CSSProperties = {
     border: 'none', background: 'none', color: '#c5221f', cursor: 'pointer', fontWeight: 700,
-    fontSize: '1rem', flexShrink: 0, padding: '0.2rem 0.4rem',
+    fontSize: '1.25rem', flexShrink: 0, padding: '0.2rem 0.4rem', minWidth: '40px', minHeight: '40px',
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
   };
 
   const loadAvailability = () => {
@@ -281,7 +283,7 @@ export default function ProviderCalendar() {
         .order('session_date', { ascending: true });
 
       if (data) {
-        setBookings(data as any as PopulatedBooking[]);
+        setBookings(data as unknown as PopulatedBooking[]);
       }
       setLoading(false);
     }
@@ -289,7 +291,7 @@ export default function ProviderCalendar() {
     fetchBookings();
   }, [profile]);
 
-  const updateBookingStatus = async (booking: PopulatedBooking, status: string) => {
+  const updateBookingStatus = async (booking: PopulatedBooking, status: PopulatedBooking['status']) => {
     let videoRoomId = booking.video_room_id;
 
     if (status === 'confirmed' && booking.use_video_room && !booking.video_room_id) {
@@ -307,17 +309,18 @@ export default function ProviderCalendar() {
       .eq('id', booking.id);
 
     if (!error) {
-      setBookings(prev => prev.map(b => b.id === booking.id ? { ...b, status: status as any, video_room_id: videoRoomId } : b));
+      setBookings(prev => prev.map(b => b.id === booking.id ? { ...b, status, video_room_id: videoRoomId } : b));
 
       if (status === 'confirmed') {
         try {
           const aiApiUrl = import.meta.env.VITE_AI_API_URL || 'http://127.0.0.1:8000';
           const endTime = new Date(new Date(booking.session_date).getTime() + booking.duration_minutes * 60000);
-          await fetch(`${aiApiUrl}/send-booking-email`, {
+          const res = await fetch(`${aiApiUrl}/send-booking-email`, {
             method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
+            headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
             body: JSON.stringify({
               to: booking.customer.email,
+              recipient_profile_id: booking.customer_id,
               student_name: booking.customer.first_name,
               provider_name: `${profile!.first_name} ${profile!.last_name}`,
               date: new Date(booking.session_date).toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }),
@@ -328,10 +331,14 @@ export default function ProviderCalendar() {
               stage: 'confirmed',
             }),
           });
+          if (!res.ok) {
+            console.error('Booking confirmation email failed:', res.status, await res.text());
+          }
           // The student's in-app "booking confirmed" notification is raised by the
           // on_booking_status_change DB trigger, not from here.
-        } catch {
+        } catch (err) {
           // Non-fatal — the confirmation email is best-effort.
+          console.error('Booking confirmation email failed:', err);
         }
       }
     }
@@ -420,7 +427,9 @@ export default function ProviderCalendar() {
     <div className="animate-slide-up">
       <div className="dashboard-page-header">
         <h1 className="dashboard-page-title">My Calendar</h1>
-        <p className="dashboard-page-subtitle">Manage your availability and view your upcoming student sessions.</p>
+        <p className="dashboard-page-subtitle">
+          Manage your availability and view your upcoming {getProviderAudienceLabel(profile?.role, false).toLowerCase()} sessions.
+        </p>
       </div>
 
       <div className="dash-split-panel">
@@ -435,11 +444,11 @@ export default function ProviderCalendar() {
           <div className="content-panel-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
             <h3 className="content-panel-title">Month View</h3>
             <div style={{ display: 'flex', gap: '0.4rem' }}>
-              <button onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1))} className="btn btn-outline" style={{ padding: '0.2rem 0.6rem' }}>&lt;</button>
+              <button onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() - 1, 1))} className="btn btn-outline" aria-label="Previous month" style={{ padding: '0.2rem 0.6rem', minWidth: '44px' }}>&lt;</button>
               <span style={{ fontWeight: 600, minWidth: '130px', textAlign: 'center', alignSelf: 'center', fontSize: '0.9rem' }}>
                 {currentMonth.toLocaleString('default', { month: 'long', year: 'numeric' })}
               </span>
-              <button onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1))} className="btn btn-outline" style={{ padding: '0.2rem 0.6rem' }}>&gt;</button>
+              <button onClick={() => setCurrentMonth(new Date(currentMonth.getFullYear(), currentMonth.getMonth() + 1, 1))} className="btn btn-outline" aria-label="Next month" style={{ padding: '0.2rem 0.6rem', minWidth: '44px' }}>&gt;</button>
             </div>
           </div>
           <div className="content-panel-body" style={{ padding: '0.75rem' }}>
@@ -553,7 +562,7 @@ export default function ProviderCalendar() {
                           {!booking.customer?.avatar_url && `${booking.customer?.first_name?.[0] ?? ''}${booking.customer?.last_name?.[0] ?? ''}`}
                         </div>
                         <div style={{ fontSize: '0.9rem' }}>
-                          <strong>Student:</strong> {booking.customer?.first_name} {booking.customer?.last_name}
+                          <strong>{getProviderAudienceLabel(profile?.role)}:</strong> {booking.customer?.first_name} {booking.customer?.last_name}
                         </div>
                       </div>
                       <div style={{ fontSize: '0.85rem', color: '#666', marginBottom: '0.5rem' }}>
@@ -697,7 +706,7 @@ export default function ProviderCalendar() {
           <div className="content-panel-header" style={{ display: 'block' }}>
             <h3 className="content-panel-title">My Availability</h3>
             <p style={{ fontSize: '0.78rem', color: '#666', marginTop: '0.2rem' }}>
-              Set how often you're free. Shown to students when booking.
+              Set how often you're free. Shown to {getProviderAudienceLabel(profile?.role, true).toLowerCase()} when booking.
             </p>
           </div>
           <div className="content-panel-body" style={{ fontFamily: 'var(--font-sans, inherit)' }}>

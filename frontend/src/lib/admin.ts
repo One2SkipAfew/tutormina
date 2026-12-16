@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient';
-import { AI_API_BASE } from './aiApi';
+import { AI_API_BASE, getAuthHeaders } from './aiApi';
 import type { Profile, ProviderDetails, StudentDetails, WorkExperience, ProfessionalReference, UserStatus, UserRole } from '../types/lms';
 
 const STATUS_EMAIL_COPY: Record<string, { subject: string; body: (reason?: string | null) => string }> = {
@@ -37,7 +37,7 @@ async function sendStatusEmail(profile: Profile, status: UserStatus, reason?: st
   try {
     await fetch(`${AI_API_BASE}/send-application-email`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
       body: JSON.stringify({ to: profile.email, subject: copy.subject, body: copy.body(reason) }),
     });
   } catch (err) {

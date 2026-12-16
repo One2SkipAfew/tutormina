@@ -55,7 +55,7 @@ function PublicNav() {
     <nav className="public-nav">
       <div className="container public-nav-inner">
         <a href="/" className="public-nav-logo">
-          <img src="/logo.png" alt="TutorMina Logo" />
+          <img src="/logo.png?v=2" alt="TutorMina Logo" />
           TutorMina
         </a>
         <button
@@ -74,16 +74,18 @@ function PublicNav() {
           )}
         </button>
         <div className={`public-nav-links ${mobileMenuOpen ? 'open' : ''}`}>
+          <a href="/#offerings" onClick={() => setMobileMenuOpen(false)}>Offerings</a>
+          <a href="/#platform" onClick={() => setMobileMenuOpen(false)}>Platform</a>
           <a href="/directory" onClick={() => setMobileMenuOpen(false)}>Directory</a>
           {session ? (
             <>
               <a href="/dashboard" onClick={() => setMobileMenuOpen(false)}>Dashboard</a>
-              <button onClick={() => { signOut(); setMobileMenuOpen(false); }} className="btn btn-outline" style={{ padding: '0.5rem 1rem' }}>Log Out</button>
+              <button onClick={() => { signOut(); setMobileMenuOpen(false); }} className="btn btn-outline" style={{ padding: '0.5rem 1.1rem' }}>Log Out</button>
             </>
           ) : (
             <>
-              <a href="/login" onClick={() => setMobileMenuOpen(false)}>Login</a>
-              <a href="/register" className="btn btn-primary" style={{ padding: '0.5rem 1rem', textDecoration: 'none' }} onClick={() => setMobileMenuOpen(false)}>Get Started</a>
+              <a href="/login" className="btn btn-outline" style={{ padding: '0.5rem 1.2rem' }} onClick={() => setMobileMenuOpen(false)}>Log In</a>
+              <a href="/register" className="btn btn-secondary" style={{ padding: '0.5rem 1.25rem', textDecoration: 'none' }} onClick={() => setMobileMenuOpen(false)}>Get Started Free</a>
             </>
           )}
         </div>
@@ -97,16 +99,19 @@ function PublicLayout({ children }: { children: React.ReactNode }) {
     <div className="page-wrapper">
       <PublicNav />
       <main>{children}</main>
-      <footer className="site-footer" style={{ padding: '2rem 0', background: 'var(--color-olive-dark)', color: '#e0e0e0' }}>
-        <div className="container" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '1rem' }}>
-          <p style={{ fontWeight: 600, fontSize: '1.2rem', color: '#fff', margin: 0 }}>TutorMina</p>
+      <footer className="site-footer">
+        <div className="container site-footer-inner">
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
+            <img src="/logo.png?v=2" alt="TutorMina Logo" style={{ width: '32px', height: '32px', borderRadius: '6px', background: '#FFFFFF', padding: '2px', objectFit: 'contain' }} />
+            <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.1rem', color: 'var(--on-sidebar)' }}>TutorMina</span>
+          </div>
           <div className="footer-links">
             <a href="/terms">Terms &amp; Conditions</a>
             <a href="/privacy">Privacy Policy</a>
             <a href="/contact">Contact Us</a>
           </div>
-          <p style={{ fontSize: '0.85rem', margin: 0, opacity: 0.8 }}>
-            &copy; {new Date().getFullYear()} <a href="https://fromb2c.africa" target="_blank" rel="noopener noreferrer" style={{ color: '#fff', textDecoration: 'underline' }}>From B 2 C</a>. All rights reserved.
+          <p style={{ fontSize: '0.82rem', margin: 0, color: 'var(--on-sidebar-muted)' }}>
+            &copy; {new Date().getFullYear()} <a href="https://fromb2c.africa" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--on-sidebar)', textDecoration: 'underline' }}>From B 2 C</a>. All rights reserved.
           </p>
         </div>
       </footer>
@@ -127,6 +132,7 @@ function App() {
           <Route path="/directory/:id" element={<PublicLayout><DirectoryProfile /></PublicLayout>} />
           <Route path="/login" element={<PublicLayout><Login /></PublicLayout>} />
           <Route path="/register" element={<PublicLayout><Register /></PublicLayout>} />
+          <Route path="/signup" element={<Navigate to="/register" replace />} />
           <Route path="/forgot-password" element={<PublicLayout><ForgotPassword /></PublicLayout>} />
           <Route path="/reset-password" element={<PublicLayout><ResetPassword /></PublicLayout>} />
           <Route path="/contact" element={<PublicLayout><Contact /></PublicLayout>} />

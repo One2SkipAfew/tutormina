@@ -3,6 +3,8 @@
 // ============================================
 
 export type UserRole = 'customer' | 'tutor' | 'coach' | 'admin';
+// For role = 'customer' only: coaching customers are "Clients", tutoring customers are "Students".
+export type LearnerType = 'student' | 'client';
 export type UserStatus = 'pending' | 'approved' | 'declined' | 'suspended' | 'blocked' | 'deleted';
 export type CoachType = 'behavioural' | 'executive';
 export type TutorLevel = 'primary' | 'high_school' | 'university';
@@ -20,6 +22,7 @@ export interface Profile {
   reviewed_by: string | null;
   reviewed_at: string | null;
   avatar_url: string | null;
+  learner_type?: LearnerType | null;
   created_at: string;
   updated_at: string;
 }
@@ -131,6 +134,8 @@ export interface Folder {
   // Virtual fields (computed in queries)
   file_count?: number;
   subfolder_count?: number;
+  owner_name?: string;
+  owner_role?: UserRole;
 }
 
 export interface SharedFile {
@@ -184,6 +189,7 @@ export interface StudentResourceAccess {
   student_id: string;
   provider_id: string;
   file_id: string | null;
+  folder_id: string | null;
   grant_all: boolean;
   created_at: string;
 }
@@ -354,8 +360,14 @@ export interface Conversation {
   last_message_at: string | null;
   created_at: string;
   // Virtual fields (computed in queries)
+  other_participant_id?: string;
   other_participant_name?: string;
+  other_participant_first_name?: string;
+  other_participant_last_name?: string;
   other_participant_role?: UserRole;
+  other_participant_learner_type?: LearnerType | null;
+  other_participant_avatar_url?: string | null;
+  other_participant_subtitle?: string;
   last_message_preview?: string;
   unread_count?: number;
 }
@@ -415,21 +427,32 @@ export function getZoneColor(role: UserRole): string {
   }
 }
 
-export function getZoneLabel(role: UserRole): string {
+/** "Client" for coaching customers, "Student" for tutoring customers. */
+export function getLearnerLabel(learnerType?: LearnerType | null, plural = false): string {
+  const base = learnerType === 'client' ? 'Client' : 'Student';
+  return plural ? `${base}s` : base;
+}
+
+/** What a provider calls the people who book them: coaches have Clients, tutors have Students. */
+export function getProviderAudienceLabel(providerRole: UserRole | null | undefined, plural = false): string {
+  return getLearnerLabel(providerRole === 'coach' ? 'client' : 'student', plural);
+}
+
+export function getZoneLabel(role: UserRole, learnerType?: LearnerType | null): string {
   switch (role) {
     case 'tutor': return 'Tutor Zone';
     case 'coach': return 'Coach Zone';
-    case 'customer': return 'Student Zone';
+    case 'customer': return `${getLearnerLabel(learnerType)} Zone`;
     case 'admin': return 'Admin Zone';
     default: return 'Dashboard';
   }
 }
 
-export function getRoleDisplayName(role: UserRole): string {
+export function getRoleDisplayName(role: UserRole, learnerType?: LearnerType | null): string {
   switch (role) {
     case 'tutor': return 'Tutor';
     case 'coach': return 'Coach';
-    case 'customer': return 'Student';
+    case 'customer': return getLearnerLabel(learnerType);
     case 'admin': return 'Admin';
     default: return role;
   }
@@ -491,11 +514,11 @@ export const FILE_LIMITS = {
 
 export function getAllowedExtensionsForType(type: FileType | string): readonly string[] {
   switch (type) {
-    case 'document': return FILE_LIMITS.ALLOWED_DOCUMENT_TYPES;
+    case 'document': return [...FILE_LIMITS.ALLOWED_DOCUMENT_TYPES, ...FILE_LIMITS.ALLOWED_IMAGE_TYPES];
     case 'video': return FILE_LIMITS.ALLOWED_VIDEO_TYPES;
-    case 'past_paper': return FILE_LIMITS.ALLOWED_PAST_PAPER_TYPES;
-    case 'notes': return FILE_LIMITS.ALLOWED_NOTES_TYPES;
-    case 'course_material': return FILE_LIMITS.ALLOWED_COURSE_MATERIAL_TYPES;
+    case 'past_paper': return [...FILE_LIMITS.ALLOWED_PAST_PAPER_TYPES, ...FILE_LIMITS.ALLOWED_IMAGE_TYPES];
+    case 'notes': return [...FILE_LIMITS.ALLOWED_NOTES_TYPES, ...FILE_LIMITS.ALLOWED_IMAGE_TYPES];
+    case 'course_material': return [...FILE_LIMITS.ALLOWED_COURSE_MATERIAL_TYPES, ...FILE_LIMITS.ALLOWED_IMAGE_TYPES];
     case 'recording': return [...FILE_LIMITS.ALLOWED_VIDEO_TYPES, ...FILE_LIMITS.ALLOWED_AUDIO_TYPES];
     default: return [
       ...FILE_LIMITS.ALLOWED_DOCUMENT_TYPES,
