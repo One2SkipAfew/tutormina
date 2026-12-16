@@ -43,14 +43,16 @@ begin
         p.last_name,
         p.avatar_url,
         p.role::text,
-        p.learner_type::text,
+        -- Read via to_jsonb so this still works on a database where migration 00041 (which adds
+        -- profiles.learner_type) hasn't been applied yet; a missing column then yields null.
+        max(to_jsonb(p) ->> 'learner_type'),
         max(v.visited_at) as last_visited_at,
         count(*) as visit_count
     from public.profile_visits v
     join public.profiles p on p.id = v.visitor_id
     where v.provider_id = auth.uid()
       and p.status = 'approved'
-    group by p.id, p.first_name, p.last_name, p.avatar_url, p.role, p.learner_type
+    group by p.id, p.first_name, p.last_name, p.avatar_url, p.role
     order by max(v.visited_at) desc
     limit greatest(1, least(coalesce(p_limit, 50), 200));
 end;
