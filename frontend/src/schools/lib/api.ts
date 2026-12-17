@@ -1,6 +1,8 @@
 import { supabase } from '../../lib/supabaseClient';
 import { AI_API_BASE, getAuthHeaders } from '../../lib/aiApi';
-import type { Cohort, Member, RoleAssignment, SchRole, Student, ViewMode } from './types';
+import type {
+  Cohort, Member, MemberTitle, RoleAssignment, SchRole, SpreadsheetSheetData, Student, ViewMode,
+} from './types';
 
 export { supabase };
 
@@ -12,14 +14,29 @@ export const ROLE_LABELS: Record<SchRole, string> = {
   teacher: 'Teacher',
   coach: 'Coach',
   parent: 'Parent',
+  student: 'Student',
+  class_rep: 'Class Rep',
 };
 
 export const VIEW_LABELS: Record<ViewMode, string> = {
   leader: 'School Admin',
   teacher: 'Teacher',
   coach: 'Coach',
-  parent: 'Parent',
+  parent: 'Student / Parent',
 };
+
+export function viewDisplayLabel(view: ViewMode, memberTitle?: MemberTitle | null): string {
+  if (view === 'parent') {
+    if (memberTitle === 'student') return 'Student';
+    if (memberTitle === 'parent') return 'Parent';
+    return 'Student / Parent';
+  }
+  if (view === 'leader') {
+    if (memberTitle === 'super_admin') return 'Super Admin';
+    if (memberTitle === 'admin') return 'Admin';
+  }
+  return VIEW_LABELS[view];
+}
 
 /** Throw a friendly Error for a Supabase error, otherwise return the data. */
 export function must<T>(res: { data: T | null; error: { message: string } | null }): T {
@@ -27,8 +44,8 @@ export function must<T>(res: { data: T | null; error: { message: string } | null
   return res.data as T;
 }
 
-export function fullName(s: Pick<Student, 'first_name' | 'last_name'>): string {
-  return `${s.first_name} ${s.last_name}`.trim();
+export function fullName(s: Pick<Student, 'first_name' | 'last_name'> & { middle_name?: string | null }): string {
+  return [s.first_name, s.middle_name, s.last_name].filter(Boolean).join(' ').trim();
 }
 
 export function initials(name: string): string {
@@ -38,32 +55,46 @@ export function initials(name: string): string {
 /** Human description of what an assignment covers, e.g. "Grade 4 · Mathematics". */
 export function describeScope(a: RoleAssignment, cohorts: Cohort[]): string {
   const parts: string[] = [];
-  if (a.cohort_id) parts.push(cohorts.find(c => c.id === a.cohort_id)?.name ?? 'A class or team');
+  if (a.cohort_id) parts.push(cohorts.find(c => c.id === a.cohort_id)?.name ?? 'Assigned class / activity');
   if (a.grade) parts.push(a.grade);
-  if (a.sport) parts.push(`All ${a.sport} teams`);
+  if (a.sport) parts.push(`All ${a.sport}`);
   if (a.subject) parts.push(a.subject);
   if (!parts.length) {
     if (a.role === 'super_admin' || a.role === 'admin') return 'Whole school';
-    if (a.role === 'parent') return 'Linked children';
+    if (a.role === 'parent' || a.role === 'student') return 'Enrolled class';
+    if (a.role === 'class_rep') return 'Class Representative';
     return 'Whole school';
   }
   return parts.join(' · ');
 }
 
 /** Mirrors sch_user_manages_cohort() in SQL so the UI shows the same cohorts the database allows. */
-export function managesCohort(assignments: RoleAssignment[], c: Cohort): boolean {
+/** Teacher/coach of this specific class (mirrors SQL sch_teaches_cohort). Admins are excluded. */
+export function teachesCohort(assignments: RoleAssignment[], c: Cohort, userId?: string): boolean {
+  if (userId && c.teacher_id === userId && assignments.some(a => a.role === 'teacher' || a.role === 'coach')) return true;
+  return assignments.some(a =>
+    (a.role === 'teacher' || a.role === 'coach') && (
+      a.cohort_id === c.id
+      || (a.role === 'teacher' && !a.cohort_id && c.kind === 'class' && !!a.grade && a.grade === c.grade)
+      || (a.role === 'coach' && !a.cohort_id && c.kind === 'team' && !!a.sport && a.sport === c.sport)
+    ),
+  );
+}
+
+export function managesCohort(assignments: RoleAssignment[], c: Cohort, userId?: string): boolean {
+  if (userId && c.teacher_id === userId) return true;
   return assignments.some(a =>
     a.role === 'super_admin'
     || (a.role === 'admin' && !a.cohort_id && !a.grade && !a.sport)
-    || (a.role !== 'parent' && a.cohort_id === c.id)
+    || (!['parent', 'student', 'class_rep'].includes(a.role) && a.cohort_id === c.id)
     || ((a.role === 'admin' || a.role === 'teacher') && !a.cohort_id && c.kind === 'class' && !!a.grade && a.grade === c.grade)
     || ((a.role === 'admin' || a.role === 'coach') && !a.cohort_id && c.kind === 'team' && !!a.sport && a.sport === c.sport),
   );
 }
 
-/** Cohorts relevant to the current view: teachers see classes, coaches see teams. */
-export function cohortsForView(view: ViewMode, assignments: RoleAssignment[], cohorts: Cohort[]): Cohort[] {
-  const managed = cohorts.filter(c => managesCohort(assignments, c));
+/** Cohorts relevant to the current view: teachers see classes, coaches see extra-murals/teams. */
+export function cohortsForView(view: ViewMode, assignments: RoleAssignment[], cohorts: Cohort[], userId?: string): Cohort[] {
+  const managed = cohorts.filter(c => managesCohort(assignments, c, userId));
   if (view === 'teacher') return managed.filter(c => c.kind === 'class');
   if (view === 'coach') return managed.filter(c => c.kind === 'team');
   return managed;
@@ -88,11 +119,18 @@ export async function loadAssignments(schoolId: string): Promise<RoleAssignment[
 
 export async function loadCohortStudents(cohortId: string): Promise<Student[]> {
   const rows = must(
-    await supabase.from('sch_cohort_students').select('sch_students(*)').eq('cohort_id', cohortId),
-  ) as unknown as { sch_students: Student | null }[];
+    await supabase
+      .from('sch_cohort_students')
+      .select('is_student_rep, is_parent_rep, sch_students(*)')
+      .eq('cohort_id', cohortId),
+  ) as unknown as { is_student_rep: boolean; is_parent_rep: boolean; sch_students: Student | null }[];
   return rows
-    .map(r => r.sch_students)
-    .filter((s): s is Student => !!s)
+    .filter((r): r is { is_student_rep: boolean; is_parent_rep: boolean; sch_students: Student } => !!r.sch_students)
+    .map(r => ({
+      ...r.sch_students,
+      is_student_rep: r.is_student_rep,
+      is_parent_rep: r.is_parent_rep,
+    }))
     .sort((a, b) => a.last_name.localeCompare(b.last_name) || a.first_name.localeCompare(b.first_name));
 }
 
@@ -105,7 +143,6 @@ export async function uploadSchoolFile(schoolId: string, file: File): Promise<st
 }
 
 export async function openSchoolFile(path: string): Promise<void> {
-  // Open the tab synchronously so mobile browsers don't treat it as a blocked pop-up.
   const tab = window.open('', '_blank');
   const { data, error } = await supabase.storage.from(BUCKET).createSignedUrl(path, 60 * 10);
   if (error || !data) {
@@ -138,22 +175,42 @@ function authedPost<T>(path: string, body: unknown, fallback: string): Promise<T
   return authedRequest<T>('POST', path, body, fallback);
 }
 
-/** Sign in with either an email address or an admin-created username. */
-export async function loginWithIdentifier(identifier: string, password: string): Promise<void> {
-  const cleaned = identifier.trim();
-  if (!cleaned || !password) throw new Error('Enter your username (or email) and password.');
-
-  if (cleaned.includes('@')) {
-    const { error } = await supabase.auth.signInWithPassword({ email: cleaned.toLowerCase(), password });
-    if (error) {
-      throw new Error(
-        error.message === 'Invalid login credentials'
-          ? 'That username/email and password don’t match. Please try again.'
-          : error.message,
-      );
-    }
-    return;
+/** Submit a new school registration application (multipart FormData with certificate + admin photo). */
+export async function submitSchoolRegistration(formData: FormData): Promise<{
+  school_id: string;
+  school_name: string;
+  username: string;
+  approval_status: string;
+}> {
+  const res = await fetch(`${AI_API_BASE}/schools/register-application`, {
+    method: 'POST',
+    body: formData,
+  });
+  if (!res.ok) {
+    let detail = 'Could not submit school registration application.';
+    try { detail = (await res.json())?.detail || detail; } catch { /* keep default */ }
+    throw new Error(detail);
   }
+  return res.json();
+}
+
+export async function resubmitSchoolRegistration(schoolId: string, formData: FormData): Promise<void> {
+  const res = await fetch(`${AI_API_BASE}/schools/resubmit-application/${encodeURIComponent(schoolId)}`, {
+    method: 'POST',
+    headers: { ...(await getAuthHeaders()) },
+    body: formData,
+  });
+  if (!res.ok) {
+    let detail = 'Could not resubmit school application.';
+    try { detail = (await res.json())?.detail || detail; } catch { /* keep default */ }
+    throw new Error(detail);
+  }
+}
+
+/** Sign in with School Name (Registered / Trading As), Username, or Email. */
+export async function loginWithIdentifier(identifier: string, password: string): Promise<{ must_reset_password: boolean }> {
+  const cleaned = identifier.trim();
+  if (!cleaned || !password) throw new Error('Enter your school name, username, or email and password.');
 
   const res = await fetch(`${AI_API_BASE}/schools/auth/login`, {
     method: 'POST',
@@ -161,26 +218,65 @@ export async function loginWithIdentifier(identifier: string, password: string):
     body: JSON.stringify({ identifier: cleaned, password }),
   });
   if (!res.ok) {
-    let detail = 'That username/email and password don’t match. Please try again.';
+    // Fallback to direct Supabase sign-in if email was typed and backend is unreachable
+    if (cleaned.includes('@') && res.status >= 500) {
+      const { error } = await supabase.auth.signInWithPassword({ email: cleaned.toLowerCase(), password });
+      if (error) throw new Error(error.message);
+      return { must_reset_password: false };
+    }
+    let detail = 'Those login details don’t match. Check your school name/username and password.';
     try { detail = (await res.json())?.detail || detail; } catch { /* keep default */ }
     throw new Error(detail);
   }
-  const tokens = (await res.json()) as { access_token: string; refresh_token: string };
+  const tokens = (await res.json()) as { access_token: string; refresh_token: string; must_reset_password?: boolean };
   const { error } = await supabase.auth.setSession({
     access_token: tokens.access_token,
     refresh_token: tokens.refresh_token,
   });
   if (error) throw new Error(error.message);
+  return { must_reset_password: !!tokens.must_reset_password };
+}
+
+export function completeFirstLoginPasswordReset(newPassword: string) {
+  return authedPost<{ ok: boolean }>(
+    '/schools/auth/complete-password-reset',
+    { new_password: newPassword },
+    'Could not update your password. Please try again.',
+  );
+}
+
+export async function uploadSchoolPhoto(schoolId: string, file: File): Promise<string> {
+  const fd = new FormData();
+  fd.append('school_id', schoolId);
+  fd.append('file', file);
+  const res = await fetch(`${AI_API_BASE}/schools/upload-photo`, {
+    method: 'POST',
+    headers: { ...(await getAuthHeaders()) },
+    body: fd,
+  });
+  if (!res.ok) {
+    let detail = 'Could not upload image.';
+    try { detail = (await res.json())?.detail || detail; } catch { /* keep default */ }
+    throw new Error(detail);
+  }
+  const data = (await res.json()) as { url: string };
+  return data.url;
 }
 
 export interface CreateAccountPayload {
   school_id: string;
   full_name: string;
+  first_name?: string | null;
+  middle_name?: string | null;
+  last_name?: string | null;
   username: string;
   password: string;
   email?: string | null;
   phone?: string | null;
+  avatar_url?: string | null;
   role: SchRole;
+  member_title?: MemberTitle | null;
+  must_reset_password?: boolean;
   cohort_id?: string | null;
   grade?: string | null;
   sport?: string | null;
@@ -194,9 +290,12 @@ export interface CreatedAccountResponse {
   member_id: string | null;
   full_name: string;
   username: string;
+  password: string;
   email: string | null;
   phone: string | null;
+  avatar_url?: string | null;
   role: SchRole;
+  member_title?: MemberTitle;
 }
 
 export function createSchoolAccount(payload: CreateAccountPayload) {
@@ -207,17 +306,107 @@ export function createSchoolAccount(payload: CreateAccountPayload) {
   );
 }
 
+export interface EnrollStudentPayload {
+  school_id: string;
+  cohort_id: string;
+  first_name: string;
+  middle_name?: string | null;
+  last_name: string;
+  age?: number | null;
+  sex?: string | null;
+  grade?: string | null;
+  parent_first_name?: string | null;
+  parent_last_name?: string | null;
+  parent_phone?: string | null;
+  parent_email?: string | null;
+  account_holder_title: 'student' | 'parent';
+  create_separate_parent_account?: boolean;
+  is_student_rep?: boolean;
+  is_parent_rep?: boolean;
+  student_username?: string | null;
+  student_password?: string | null;
+  parent_username?: string | null;
+  parent_password?: string | null;
+}
+
+export function enrollStudentWithAccount(payload: EnrollStudentPayload) {
+  return authedPost<{
+    student: Student;
+    primary_credentials: CreatedAccountResponse;
+    parent_credentials: CreatedAccountResponse | null;
+  }>(
+    '/schools/students/enroll',
+    payload,
+    'Could not enroll student.',
+  );
+}
+
+export interface LibraryStudentPayload {
+  school_id: string;
+  first_name: string;
+  middle_name?: string | null;
+  last_name: string;
+  age?: number | null;
+  sex?: string | null;
+  grade?: string | null;
+  parent_first_name?: string | null;
+  parent_last_name?: string | null;
+  parent_phone?: string | null;
+  parent_email?: string | null;
+  account_holder_title?: 'student' | 'parent';
+}
+
+/** Add a learner to the school's student library (no class, no login yet). */
+export function createLibraryStudent(payload: LibraryStudentPayload) {
+  return authedPost<{ student: Student }>('/schools/students/library', payload, 'Could not add the student to the library.');
+}
+
+export interface AddToClassPayload {
+  school_id: string;
+  cohort_id: string;
+  account_holder_title?: 'student' | 'parent';
+  create_separate_parent_account?: boolean;
+  is_student_rep?: boolean;
+  is_parent_rep?: boolean;
+}
+
+/** Place a library learner in a class. Creates their login the first time they are placed. */
+export interface AddLibraryStudentResponse {
+  student: Student;
+  primary_credentials: CreatedAccountResponse | null;
+  parent_credentials: CreatedAccountResponse | null;
+}
+
+export function addLibraryStudentToClass(studentId: string, payload: AddToClassPayload) {
+  return authedPost<AddLibraryStudentResponse>(
+    `/schools/students/${encodeURIComponent(studentId)}/add-to-class`,
+    payload,
+    'Could not add the student to this class.',
+  );
+}
+
+export function toggleStudentClassRep(
+  studentId: string,
+  payload: { school_id: string; cohort_id: string; is_student_rep?: boolean; is_parent_rep?: boolean },
+) {
+  return authedPost<{ ok: boolean }>(
+    `/schools/students/${encodeURIComponent(studentId)}/class-rep`,
+    payload,
+    'Could not update Class Representative role.',
+  );
+}
+
 export function resetSchoolAccountPassword(schoolId: string, userId: string, password: string) {
   return authedPost<{ ok: boolean; user_id: string; full_name: string; username: string | null; email: string | null; phone: string | null }>(
     '/schools/accounts/reset-password',
-    { school_id: schoolId, user_id: userId, password },
+    { school_id: schoolId, user_id: userId, password, must_reset_password: true },
     'Could not reset the password. Please try again.',
   );
 }
 
 export function updateSchoolAccount(
   userId: string,
-  payload: { school_id: string; full_name?: string; username?: string; email?: string; phone?: string },
+  payload: { school_id: string; full_name?: string; first_name?: string; last_name?: string; username?: string; email?: string; phone?: string; avatar_url?: string },
 ) {
   return authedRequest<Member>(
     'PATCH',
@@ -251,6 +440,54 @@ export function sendCredentialsEmail(payload: {
     payload,
     'Could not send the credentials email.',
   );
+}
+
+export async function parseTeachersRoomFile(file: File): Promise<{
+  kind: 'pdf' | 'word' | 'excel' | 'text';
+  filename: string;
+  text: string;
+  sheets: SpreadsheetSheetData[] | null;
+}> {
+  const fd = new FormData();
+  fd.append('file', file);
+  const res = await fetch(`${AI_API_BASE}/schools/teachers-room/parse-file`, {
+    method: 'POST',
+    headers: { ...(await getAuthHeaders()) },
+    body: fd,
+  });
+  if (!res.ok) {
+    let detail = 'Could not parse uploaded file.';
+    try { detail = (await res.json())?.detail || detail; } catch { /* keep default */ }
+    throw new Error(detail);
+  }
+  return res.json();
+}
+
+export function exportTeachersRoomExcel(payload: {
+  school_id: string;
+  title: string;
+  sheets: SpreadsheetSheetData[];
+  teacher_notes?: string;
+  save_to_storage?: boolean;
+}) {
+  return authedPost<{ file_name: string; file_path: string | null; base64: string }>(
+    '/schools/teachers-room/export-excel',
+    payload,
+    'Could not export Excel spreadsheet.',
+  );
+}
+
+export async function checkLandmarkReminders(schoolId: string): Promise<number> {
+  try {
+    const res = await authedPost<{ fired: number }>(
+      `/schools/reminders/check?school_id=${encodeURIComponent(schoolId)}`,
+      {},
+      'Reminder check failed',
+    );
+    return res.fired ?? 0;
+  } catch {
+    return 0;
+  }
 }
 
 /** Suggest a clean login username from a person's full name, e.g. "Mrs N. Dlamini" -> "n.dlamini". */

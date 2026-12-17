@@ -7,6 +7,16 @@ import { ASSESSMENT_KIND_LABELS, REPORT_PERIODS, achievementLevel, percent, peri
 import type { Assessment, Cohort, Course, ReportCard, Result } from '../lib/types';
 import { Badge, Empty, Loading, PageHeader } from '../components/ui';
 
+type LandmarkMark = {
+  id: string;
+  title: string;
+  subject: string | null;
+  due_date: string | null;
+  result_score: number | null;
+  max_score: number | null;
+  result_text: string | null;
+};
+
 export default function Children() {
   const { children } = useSchool();
   return (
@@ -40,6 +50,7 @@ export function ChildDetail() {
   const [assessments, setAssessments] = useState<Assessment[]>([]);
   const [results, setResults] = useState<Result[]>([]);
   const [reports, setReports] = useState<ReportCard[]>([]);
+  const [landmarkMarks, setLandmarkMarks] = useState<LandmarkMark[]>([]);
 
   useEffect(() => {
     if (!child) return;
@@ -57,6 +68,24 @@ export function ChildDetail() {
       setAssessments((a.data ?? []) as Assessment[]);
       setResults((r.data ?? []) as Result[]);
       setReports((rc.data ?? []) as ReportCard[]);
+      // Learning Zone (syllabus landmark) marks the teacher has released for this child
+      const lm = await supabase
+        .from('sch_landmark_assignments')
+        .select('id, result_score, max_score, result_text, sch_landmarks(title, subject, due_date)')
+        .eq('student_id', child.id)
+        .eq('released', true);
+      setLandmarkMarks(((lm.data ?? []) as unknown as {
+        id: string; result_score: number | null; max_score: number | null; result_text: string | null;
+        sch_landmarks: { title: string; subject: string | null; due_date: string | null } | null;
+      }[]).map(row => ({
+        id: row.id,
+        title: row.sch_landmarks?.title ?? 'Syllabus landmark',
+        subject: row.sch_landmarks?.subject ?? null,
+        due_date: row.sch_landmarks?.due_date ?? null,
+        result_score: row.result_score,
+        max_score: row.max_score,
+        result_text: row.result_text,
+      })));
       setLoading(false);
     })();
   }, [child, cohorts]);
@@ -85,8 +114,27 @@ export function ChildDetail() {
       </div>
 
       {loading ? <Loading /> : tab === 'results' ? (
-        marked.length === 0 ? <Empty icon={<ClipboardCheck size={36} />} title="No marks yet" text="Marks appear here once the teacher releases them." /> : (
+        marked.length === 0 && landmarkMarks.length === 0 ? <Empty icon={<ClipboardCheck size={36} />} title="No marks yet" text="Marks appear here once the teacher releases them." /> : (
           <div className="sch-subject-list">
+            {landmarkMarks.length > 0 && (
+              <section className="sch-card">
+                <h2 className="sch-card-title">Learning Zone</h2>
+                <ul className="sch-list">
+                  {landmarkMarks.map(m => (
+                    <li key={m.id} className="sch-list-row">
+                      <span className="sch-list-main">
+                        <strong>{m.title}</strong>
+                        <small>{[m.subject, m.due_date ? formatDate(m.due_date) : null].filter(Boolean).join(' · ')}</small>
+                        {m.result_text && <small className="sch-quote">“{m.result_text}”</small>}
+                      </span>
+                      <span className="sch-score">
+                        <strong>{m.result_score ?? '—'}/{m.max_score ?? '—'}</strong>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
             {courses.map(c => {
               const own = marked.filter(a => a.course_id === c.id);
               if (!own.length) return null;

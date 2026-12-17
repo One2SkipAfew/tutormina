@@ -72,6 +72,8 @@
 .sch-field-hint { font-size: .85rem; color: var(--sch-muted); }
 .sch-fieldset { border: 0; padding: 0; margin: 0; }
 .sch-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 1rem; }
+.sch-grid-3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 1rem; }
+.sch-grid-4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 .75rem; }
 
 /* Buttons */
 .sch-btn {
@@ -315,6 +317,57 @@ button.sch-list-row:hover, a.sch-list-row:hover { background: var(--sch-accent-s
 }
 .sch-person-actions { display: flex; gap: .5rem; flex-wrap: wrap; }
 
+/* Wizard stepper, upload box, photo picker, and Excel grid */
+.sch-stepper {
+  display: flex; gap: .45rem; flex-wrap: wrap;
+  margin: .75rem 0 1.25rem; padding-bottom: .75rem;
+  border-bottom: 1px solid var(--sch-border);
+}
+.sch-step-pill {
+  padding: .45rem .85rem; border-radius: 999px; font-size: .88rem; font-weight: 600;
+  border: 1px solid var(--sch-border); background: var(--sch-bg); color: var(--sch-muted);
+  cursor: pointer; transition: all .15s ease;
+}
+.sch-step-pill.active { background: var(--sch-accent); color: #fff; border-color: var(--sch-accent); }
+.sch-step-pill.done { background: var(--sch-primary-soft); color: var(--sch-accent); border-color: var(--sch-accent); }
+.sch-check-inline {
+  display: inline-flex; align-items: center; gap: .5rem; cursor: pointer; font-size: .92rem;
+}
+.sch-check-inline input[type=checkbox] { width: 18px; height: 18px; accent-color: var(--sch-accent); }
+.sch-upload-box {
+  display: flex; align-items: center; gap: .85rem; padding: 1rem 1.15rem;
+  border: 2px dashed var(--sch-border); border-radius: 12px; background: var(--sch-bg);
+  cursor: pointer; transition: border-color .15s ease;
+}
+.sch-upload-box:hover { border-color: var(--sch-accent); }
+.sch-upload-box div { display: flex; flex-direction: column; gap: .15rem; }
+.sch-photo-picker { display: flex; align-items: center; gap: .9rem; margin: .5rem 0 1rem; }
+.sch-photo-circle {
+  width: 64px; height: 64px; border-radius: 50%; background: var(--sch-bg);
+  border: 2px solid var(--sch-border); display: flex; align-items: center; justify-content: center;
+  overflow: hidden; flex-shrink: 0; color: var(--sch-muted);
+}
+.sch-photo-circle img { width: 100%; height: 100%; object-fit: cover; }
+.sch-excel-wrap { overflow-x: auto; border: 1px solid var(--sch-border); border-radius: 10px; }
+.sch-excel-table { width: 100%; border-collapse: collapse; min-width: 520px; }
+.sch-excel-table th, .sch-excel-table td { border: 1px solid var(--sch-border); padding: 0; }
+.sch-excel-table th { background: var(--sch-bg); padding: .4rem .5rem; font-size: .82rem; color: var(--sch-muted); }
+.sch-excel-table td input {
+  border: 0 !important; border-radius: 0 !important; width: 100%; min-height: 36px;
+  padding: .35rem .5rem !important; font-size: .9rem; background: transparent;
+}
+.sch-excel-table td input:focus { outline: 2px solid var(--sch-accent); outline-offset: -2px; background: #fff; }
+.sch-shell .topbar-btn {
+  position: relative; width: 40px; height: 40px; border-radius: 10px;
+  border: 1px solid var(--sch-border); background: #fff; color: var(--sch-text);
+  display: inline-flex; align-items: center; justify-content: center; cursor: pointer;
+}
+.sch-shell .topbar-btn:hover { border-color: var(--sch-accent); color: var(--sch-accent); }
+.sch-shell .topbar-notification-dot {
+  position: absolute; top: 7px; right: 7px; width: 9px; height: 9px;
+  border-radius: 50%; background: var(--sch-danger); border: 2px solid #fff;
+}
+
 /* Role switcher modal */
 .sch-role-list { display: flex; flex-direction: column; gap: .5rem; margin: 1rem 0; }
 .sch-role-option {
@@ -504,7 +557,7 @@ button.sch-list-row:hover, a.sch-list-row:hover { background: var(--sch-accent-s
   .sch-topbar { padding: 0 .75rem; }
   .sch-topbar-brand span { display: none; }
   .sch-role-switch-text small { display: none; }
-  .sch-grid-2 { grid-template-columns: minmax(0, 1fr); }
+  .sch-grid-2, .sch-grid-3, .sch-grid-4 { grid-template-columns: minmax(0, 1fr); }
   .sch-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .sch-tile { min-height: 104px; }
   .sch-page-actions, .sch-page-actions .sch-btn { width: 100%; }

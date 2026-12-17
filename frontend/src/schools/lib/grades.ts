@@ -1,4 +1,29 @@
-import type { Assessment, Result } from './types';
+import type { Assessment, Result, SchoolPhase } from './types';
+
+export const PRIMARY_GRADES = [
+  'Grade 000',
+  'Grade 00',
+  'Grade 0',
+  'Grade 1',
+  'Grade 2',
+  'Grade 3',
+  'Grade 4',
+  'Grade 5',
+  'Grade 6',
+  'Grade 7',
+] as const;
+
+export const HIGH_GRADES = [
+  'Grade 8',
+  'Grade 9',
+  'Grade 10',
+  'Grade 11',
+  'Grade 12',
+] as const;
+
+export function gradesForPhase(phase: SchoolPhase | null | undefined): string[] {
+  return phase === 'high' ? [...HIGH_GRADES] : [...PRIMARY_GRADES];
+}
 
 /** Report periods. Marks are pulled from assessments by term. */
 export const REPORT_PERIODS = [

@@ -1,108 +1,82 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
-  Clock, Copy, Download, Edit3, Eye, EyeOff, KeyRound, Mail, MessageSquare,
-  Printer, RefreshCw, Search, Send, Smartphone, Trash2, UserPlus, Users,
+  Edit3, Eye, EyeOff, KeyRound, Mail, Phone, RefreshCw, Search, Shield,
+  Trash2, Upload, UserPlus, Users,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSchool } from '../context/SchoolContext';
 import {
   ROLE_LABELS, createSchoolAccount, describeScope, fullName, generatePassword, initials,
   loadAssignments, loadMembers, must, removeSchoolAccount, resetSchoolAccountPassword,
-  sendCredentialsEmail, suggestUsername, supabase, updateSchoolAccount,
+  suggestUsername, supabase, updateSchoolAccount, uploadSchoolPhoto,
 } from '../lib/api';
-import { schoolsUrl } from '../lib/host';
-import type { AccountCredentials, Guardian, Invite, Member, RoleAssignment, SchRole, Student } from '../lib/types';
+import { gradesForPhase } from '../lib/grades';
+import type { AccountCredentials, Guardian, Member, RoleAssignment, SchRole, Student } from '../lib/types';
+import CredentialsShareModal from '../components/CredentialsShareModal';
 import { Badge, Empty, Field, Loading, Modal, PageHeader, useToast } from '../components/ui';
 
-type Scope = { role: SchRole; cohort_id: string; grade: string; sport: string; subject: string; student_id: string; relationship: string };
-const EMPTY_SCOPE: Scope = { role: 'teacher', cohort_id: '', grade: '', sport: '', subject: '', student_id: '', relationship: 'Mother' };
+type Scope = { role: SchRole; cohort_id: string; grade: string; sport: string; subject: string };
+const EMPTY_SCOPE: Scope = { role: 'teacher', cohort_id: '', grade: '', sport: '', subject: '' };
 
-const ROLE_HELP: Record<SchRole, string> = {
-  super_admin: 'Full control of the school, including who is an admin.',
-  admin: 'Manages people, classes and teams — for the whole school, or one grade or sport.',
-  teacher: 'Plans lessons, captures marks and writes report comments for a grade or class.',
-  coach: 'Runs a sport or a specific team (age group, boys or girls).',
-  parent: 'Sees only their own child’s results, report cards and notices.',
+const ROLE_HELP: Partial<Record<SchRole, string>> = {
+  super_admin: 'Full school control (max 2 per school). Creates/deletes accounts and assigns Admins.',
+  admin: 'Manages classes, extra-murals, teachers, and coaches (max 5 per school).',
+  teacher: 'Manages class lists, syllabus landmarks, Teacher’s Room, and class resources.',
+  coach: 'Manages extra-mural rosters, schedules, Coach’s Room, and training landmarks.',
 };
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-    .replace(/'/g, '&#39;');
-}
-
-function normalizePhoneDigits(phone?: string | null): string {
-  if (!phone) return '';
-  const digits = phone.replace(/[^\d+]/g, '');
-  if (digits.startsWith('+')) return digits.slice(1);
-  if (digits.startsWith('0') && digits.length === 10) return `27${digits.slice(1)}`;
-  return digits.replace(/\D/g, '');
-}
-
-/** Picks the role and exactly what it covers. Shared by "Create account" and "Add a role". */
-function RoleScopeFields({ scope, setScope, students }: { scope: Scope; setScope: (s: Scope) => void; students: Student[] }) {
-  const { cohorts, isSuperAdmin } = useSchool();
-  const grades = [...new Set(cohorts.filter(c => c.grade).map(c => c.grade as string))].sort();
+function RoleScopeFields({
+  scope,
+  setScope,
+  allowedRoles,
+}: {
+  scope: Scope;
+  setScope: (s: Scope) => void;
+  allowedRoles: SchRole[];
+}) {
+  const { school, cohorts } = useSchool();
+  const phaseGrades = gradesForPhase(school?.school_phase);
   const sports = [...new Set(cohorts.filter(c => c.sport).map(c => c.sport as string))].sort();
   const classes = cohorts.filter(c => c.kind === 'class');
   const teams = cohorts.filter(c => c.kind === 'team');
-  const roles: SchRole[] = isSuperAdmin ? ['teacher', 'coach', 'parent', 'admin', 'super_admin'] : ['teacher', 'coach', 'parent'];
   const set = (patch: Partial<Scope>) => setScope({ ...scope, ...patch });
-  const [studentQuery, setStudentQuery] = useState('');
-  const matches = students.filter(s => fullName(s).toLowerCase().includes(studentQuery.toLowerCase())).slice(0, 8);
 
   return (
     <>
       <Field label="Role">
         <div className="sch-choice-grid">
-          {roles.map(r => (
-            <button type="button" key={r} className={`sch-choice ${scope.role === r ? 'active' : ''}`}
-              onClick={() => setScope({ ...EMPTY_SCOPE, role: r })}>
+          {allowedRoles.map(r => (
+            <button
+              type="button"
+              key={r}
+              className={`sch-choice ${scope.role === r ? 'active' : ''}`}
+              onClick={() => setScope({ ...EMPTY_SCOPE, role: r })}
+            >
               <strong>{ROLE_LABELS[r]}</strong>
-              <small>{ROLE_HELP[r]}</small>
+              <small>{ROLE_HELP[r] ?? ''}</small>
             </button>
           ))}
         </div>
       </Field>
 
-      {scope.role === 'admin' && (
-        <div className="sch-grid-2">
-          <Field label="Grade (optional)" hint="Leave all blank for the whole school.">
-            <select value={scope.grade} onChange={e => set({ grade: e.target.value, sport: '', cohort_id: '' })}>
-              <option value="">— Whole school —</option>
-              {grades.map(g => <option key={g}>{g}</option>)}
-            </select>
-          </Field>
-          <Field label="Sport (optional)">
-            <select value={scope.sport} onChange={e => set({ sport: e.target.value, grade: '', cohort_id: '' })}>
-              <option value="">—</option>
-              {sports.map(g => <option key={g}>{g}</option>)}
-            </select>
-          </Field>
-        </div>
-      )}
-
       {scope.role === 'teacher' && (
         <>
           <div className="sch-grid-2">
-            <Field label="Class" hint="Choose a class, or a whole grade below.">
+            <Field label="Assign to Class (optional)" hint="Or assign later under Classes & Extra-Murals.">
               <select value={scope.cohort_id} onChange={e => set({ cohort_id: e.target.value, grade: '' })}>
-                <option value="">— Choose a class —</option>
+                <option value="">— Any / Assign later —</option>
                 {classes.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
               </select>
             </Field>
-            <Field label="…or the whole grade">
+            <Field label="…or Grade">
               <select value={scope.grade} onChange={e => set({ grade: e.target.value, cohort_id: '' })}>
                 <option value="">—</option>
-                {grades.map(g => <option key={g}>{g}</option>)}
+                {phaseGrades.map(g => <option key={g} value={g}>{g}</option>)}
               </select>
             </Field>
           </div>
-          <Field label="Subject (optional)" hint="e.g. Mathematics. Leave blank for a class teacher.">
+          <Field label="Subject (optional)" hint="e.g. Mathematics or Geography">
             <input value={scope.subject} onChange={e => set({ subject: e.target.value })} />
           </Field>
         </>
@@ -110,274 +84,54 @@ function RoleScopeFields({ scope, setScope, students }: { scope: Scope; setScope
 
       {scope.role === 'coach' && (
         <div className="sch-grid-2">
-          <Field label="Team" hint="Sport · age group · boys / girls">
+          <Field label="Extra-Mural Activity (optional)">
             <select value={scope.cohort_id} onChange={e => set({ cohort_id: e.target.value, sport: '' })}>
-              <option value="">— Choose a team —</option>
+              <option value="">— Any / Assign later —</option>
               {teams.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}
             </select>
           </Field>
-          <Field label="…or every team in a sport">
-            <select value={scope.sport} onChange={e => set({ sport: e.target.value, cohort_id: '' })}>
-              <option value="">—</option>
-              {sports.map(g => <option key={g}>{g}</option>)}
-            </select>
+          <Field label="…or Sport / Activity Name">
+            <input
+              list="sch-coach-sports"
+              value={scope.sport}
+              onChange={e => set({ sport: e.target.value, cohort_id: '' })}
+              placeholder="e.g. Netball, Rugby, Chess"
+            />
+            <datalist id="sch-coach-sports">
+              {sports.map(s => <option key={s} value={s} />)}
+            </datalist>
           </Field>
         </div>
-      )}
-
-      {scope.role === 'parent' && (
-        <>
-          <Field label="Their child" hint="Search by the learner’s name.">
-            <div className="sch-search"><Search size={18} /><input value={studentQuery} onChange={e => setStudentQuery(e.target.value)} placeholder="Type a name…" /></div>
-          </Field>
-          <div className="sch-pick-list">
-            {matches.map(s => (
-              <button type="button" key={s.id} className={`sch-pick ${scope.student_id === s.id ? 'active' : ''}`} onClick={() => set({ student_id: s.id })}>
-                {fullName(s)} <small>{s.grade}</small>
-              </button>
-            ))}
-            {matches.length === 0 && <p className="sch-muted">No learners match. Add learners under Classes & Teams first.</p>}
-          </div>
-          <Field label="Relationship">
-            <select value={scope.relationship} onChange={e => set({ relationship: e.target.value })}>
-              {['Mother', 'Father', 'Guardian', 'Grandparent', 'Other'].map(r => <option key={r}>{r}</option>)}
-            </select>
-          </Field>
-        </>
       )}
     </>
-  );
-}
-
-function scopeIsValid(s: Scope): string | null {
-  if (s.role === 'teacher' && !s.cohort_id && !s.grade) return 'Choose a class or a grade for this teacher.';
-  if (s.role === 'coach' && !s.cohort_id && !s.sport) return 'Choose a team or a sport for this coach.';
-  if (s.role === 'parent' && !s.student_id) return 'Choose the parent’s child.';
-  return null;
-}
-
-function scopeRow(s: Scope) {
-  return {
-    role: s.role,
-    cohort_id: s.cohort_id || null,
-    grade: s.grade || null,
-    sport: s.sport || null,
-    subject: s.subject.trim() || null,
-  };
-}
-
-/** Attach a role (and, for parents, the child link) to someone already in the school. */
-async function grantRole(schoolId: string, userId: string, scope: Scope) {
-  const hasParentRole = scope.role === 'parent' && (must(await supabase.from('sch_role_assignments').select('id')
-    .eq('school_id', schoolId).eq('user_id', userId).eq('role', 'parent')) as unknown[]).length > 0;
-  if (!hasParentRole) {
-    must(await supabase.from('sch_role_assignments').insert({ school_id: schoolId, user_id: userId, ...scopeRow(scope) }));
-  }
-  if (scope.role === 'parent') {
-    must(await supabase.from('sch_guardians').upsert(
-      { school_id: schoolId, student_id: scope.student_id, user_id: userId, relationship: scope.relationship },
-      { onConflict: 'student_id,user_id' },
-    ));
-  }
-}
-
-function CredentialsShareModal({
-  credentials, schoolId, schoolName, onClose,
-}: {
-  credentials: AccountCredentials;
-  schoolId: string;
-  schoolName: string;
-  onClose: () => void;
-}) {
-  const toast = useToast();
-  const [sendingEmail, setSendingEmail] = useState(false);
-  const [emailSent, setEmailSent] = useState(false);
-
-  const loginUrl = schoolsUrl('/signin');
-  const firstName = credentials.full_name.split(/\s+/)[0] || '';
-  const message = credentials.isReset
-    ? `Hi ${firstName},\n\nYour password for ${schoolName} on TutorMina Schools has been updated.\n\nSign in here: ${loginUrl}\nUsername: ${credentials.username}\nPassword: ${credentials.password}\n\nYou can sign in right away — no registration needed.`
-    : `Hi ${firstName},\n\n${schoolName} has created your TutorMina Schools account (${credentials.roleLabel}). You can sign in right away — no registration needed.\n\nSign in here: ${loginUrl}\nUsername: ${credentials.username}\nPassword: ${credentials.password}`;
-
-  const waDigits = normalizePhoneDigits(credentials.phone);
-  const waHref = `https://wa.me/${waDigits}?text=${encodeURIComponent(message)}`;
-  const smsHref = `sms:${credentials.phone ? encodeURIComponent(credentials.phone) : ''}?body=${encodeURIComponent(message)}`;
-  const mailSubject = credentials.isReset
-    ? `Your updated ${schoolName} login details`
-    : `Your ${schoolName} TutorMina Schools login details`;
-  const mailtoHref = `mailto:${encodeURIComponent(credentials.email ?? '')}?subject=${encodeURIComponent(mailSubject)}&body=${encodeURIComponent(message)}`;
-
-  const copyText = (value: string, label: string) => {
-    navigator.clipboard.writeText(value).then(
-      () => toast.success(`${label} copied.`),
-      () => toast.error('Could not copy to clipboard.'),
-    );
-  };
-
-  const downloadSlip = () => {
-    const blob = new Blob([message + '\n'], { type: 'text/plain;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `${credentials.username.replace(/[^a-z0-9._-]/gi, '_')}-login.txt`;
-    a.click();
-    URL.revokeObjectURL(url);
-  };
-
-  const printSlip = () => {
-    const win = window.open('', '_blank', 'width=640,height=520');
-    if (!win) return toast.error('Please allow pop-ups to print the login card.');
-    win.document.write(`<!doctype html>
-<html>
-<head>
-  <meta charset="utf-8" />
-  <title>${escapeHtml(schoolName)} — Login Card</title>
-  <style>
-    body { font-family: system-ui, -apple-system, sans-serif; padding: 32px; color: #1f2933; }
-    .card { border: 2px solid #2f6f4f; border-radius: 14px; padding: 24px 28px; max-width: 480px; margin: 0 auto; }
-    h1 { margin: 0 0 4px; color: #2f6f4f; font-size: 22px; }
-    .sub { margin: 0 0 18px; color: #52606d; font-size: 14px; }
-    .row { display: flex; justify-content: space-between; gap: 12px; padding: 10px 0; border-bottom: 1px solid #e4ebe7; }
-    .row:last-of-type { border-bottom: 0; }
-    .label { color: #52606d; font-size: 14px; }
-    .val { font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 15px; word-break: break-all; }
-    .foot { margin-top: 18px; font-size: 13px; color: #52606d; }
-    @media print { body { padding: 0; } }
-  </style>
-</head>
-<body>
-  <div class="card">
-    <h1>${escapeHtml(schoolName)}</h1>
-    <p class="sub">TutorMina Schools · ${escapeHtml(credentials.full_name)} (${escapeHtml(credentials.roleLabel)})</p>
-    <div class="row"><span class="label">Sign-in link</span><span class="val">${escapeHtml(loginUrl)}</span></div>
-    <div class="row"><span class="label">Username</span><span class="val">${escapeHtml(credentials.username)}</span></div>
-    <div class="row"><span class="label">Password</span><span class="val">${escapeHtml(credentials.password)}</span></div>
-    <p class="foot">Sign in directly with the username and password above — no registration required.</p>
-  </div>
-  <script>window.onload = () => { window.print(); };</script>
-</body>
-</html>`);
-    win.document.close();
-  };
-
-  const sendDirectEmail = async () => {
-    if (!credentials.email) return;
-    setSendingEmail(true);
-    try {
-      await sendCredentialsEmail({
-        school_id: schoolId,
-        to: credentials.email,
-        full_name: credentials.full_name,
-        role_label: credentials.roleLabel,
-        username: credentials.username,
-        password: credentials.password,
-        login_url: loginUrl,
-        is_reset: credentials.isReset,
-      });
-      setEmailSent(true);
-      toast.success(`Login details emailed to ${credentials.email}.`);
-    } catch (err) {
-      toast.error(err);
-    } finally {
-      setSendingEmail(false);
-    }
-  };
-
-  return (
-    <Modal
-      title={credentials.isReset ? 'New password ready' : 'Account created'}
-      onClose={onClose}
-      wide
-      footer={<button className="sch-btn sch-btn-primary" onClick={onClose}>Done</button>}
-    >
-      <p>
-        <strong>{credentials.full_name}</strong> can sign in immediately with these credentials — no registration needed.
-      </p>
-
-      <div className="sch-cred-box">
-        <div className="sch-cred-row">
-          <span>Sign-in link</span>
-          <code>{loginUrl}</code>
-          <button type="button" className="sch-btn sch-btn-ghost sch-btn-sm" onClick={() => copyText(loginUrl, 'Sign-in link')}><Copy size={16} /> Copy</button>
-        </div>
-        <div className="sch-cred-row">
-          <span>Username</span>
-          <code>{credentials.username}</code>
-          <button type="button" className="sch-btn sch-btn-ghost sch-btn-sm" onClick={() => copyText(credentials.username, 'Username')}><Copy size={16} /> Copy</button>
-        </div>
-        <div className="sch-cred-row">
-          <span>Password</span>
-          <code>{credentials.password}</code>
-          <button type="button" className="sch-btn sch-btn-ghost sch-btn-sm" onClick={() => copyText(credentials.password, 'Password')}><Copy size={16} /> Copy</button>
-        </div>
-      </div>
-
-      <p className="sch-muted" style={{ marginTop: '.75rem' }}>
-        Share or save these details now — the password won’t be displayed again after closing (you can always set a new one from their profile).
-      </p>
-
-      <div className="sch-share">
-        <a className="sch-btn sch-btn-whatsapp" href={waHref} target="_blank" rel="noreferrer"><MessageSquare size={18} /> WhatsApp</a>
-        <a className="sch-btn sch-btn-ghost" href={smsHref}><Smartphone size={18} /> SMS</a>
-        <a className="sch-btn sch-btn-ghost" href={mailtoHref}><Mail size={18} /> Email app</a>
-        {credentials.email && (
-          <button type="button" className="sch-btn sch-btn-primary" onClick={sendDirectEmail} disabled={sendingEmail || emailSent}>
-            <Send size={18} /> {emailSent ? 'Email sent' : sendingEmail ? 'Sending…' : 'Send email now'}
-          </button>
-        )}
-        <button type="button" className="sch-btn sch-btn-ghost" onClick={() => copyText(message, 'Login message')}><Copy size={18} /> Copy message</button>
-        <button type="button" className="sch-btn sch-btn-ghost" onClick={printSlip}><Printer size={18} /> Print card</button>
-        <button type="button" className="sch-btn sch-btn-ghost" onClick={downloadSlip}><Download size={18} /> Download .txt</button>
-      </div>
-    </Modal>
-  );
-}
-
-function LegacyInviteShare({ invite, schoolName, onClose }: { invite: { email: string; full_name: string; role: SchRole }; schoolName: string; onClose: () => void }) {
-  const toast = useToast();
-  const link = `${schoolsUrl('/join')}?email=${encodeURIComponent(invite.email)}&name=${encodeURIComponent(invite.full_name)}&school=${encodeURIComponent(schoolName)}`;
-  const text = `Hi ${invite.full_name.split(' ')[0] || ''}, ${schoolName} has invited you to TutorMina Schools as a ${ROLE_LABELS[invite.role]}. Create your account here: ${link}`;
-  return (
-    <Modal title="Pending invite" onClose={onClose} footer={<button className="sch-btn sch-btn-primary" onClick={onClose}>Done</button>}>
-      <p>Send <strong>{invite.full_name || invite.email}</strong> this link, or cancel it and create their account directly with a username and password.</p>
-      <div className="sch-share">
-        <a className="sch-btn sch-btn-whatsapp" href={`https://wa.me/?text=${encodeURIComponent(text)}`} target="_blank" rel="noreferrer"><MessageSquare size={20} /> WhatsApp</a>
-        <a className="sch-btn sch-btn-ghost" href={`mailto:${invite.email}?subject=${encodeURIComponent(`Your ${schoolName} invite`)}&body=${encodeURIComponent(text)}`}><Mail size={20} /> Email</a>
-        <button className="sch-btn sch-btn-ghost" onClick={() => navigator.clipboard.writeText(link).then(() => toast.success('Link copied.'))}><Copy size={20} /> Copy link</button>
-      </div>
-    </Modal>
   );
 }
 
 export default function People() {
   const { user } = useAuth();
   const { school, cohorts, isSuperAdmin, refresh: refreshMe } = useSchool();
-  const toast = useToast();
   const [params, setParams] = useSearchParams();
   const [members, setMembers] = useState<Member[]>([]);
   const [roles, setRoles] = useState<RoleAssignment[]>([]);
-  const [invites, setInvites] = useState<Invite[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [guardians, setGuardians] = useState<Guardian[]>([]);
   const [loading, setLoading] = useState(true);
-  const [tab, setTab] = useState<'all' | 'staff' | 'parents' | 'invites'>('all');
+  const [tab, setTab] = useState<'all' | 'leaders' | 'staff' | 'learners'>('all');
   const [query, setQuery] = useState('');
   const [adding, setAdding] = useState(params.get('add') === '1');
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [sharedCreds, setSharedCreds] = useState<AccountCredentials | null>(null);
-  const [sharedLegacyInvite, setSharedLegacyInvite] = useState<{ email: string; full_name: string; role: SchRole } | null>(null);
 
   const load = useCallback(async () => {
     if (!school) return;
-    const [m, r, i, s, g] = await Promise.all([
+    const [m, r, s, g] = await Promise.all([
       loadMembers(school.id),
       loadAssignments(school.id),
-      supabase.from('sch_invites').select('*').eq('school_id', school.id).is('accepted_at', null).order('created_at', { ascending: false }),
       supabase.from('sch_students').select('*').eq('school_id', school.id).order('last_name'),
       supabase.from('sch_guardians').select('*').eq('school_id', school.id),
     ]);
-    setMembers(m); setRoles(r);
-    setInvites((i.data ?? []) as Invite[]);
+    setMembers(m);
+    setRoles(r);
     setStudents((s.data ?? []) as Student[]);
     setGuardians((g.data ?? []) as Guardian[]);
     setLoading(false);
@@ -385,92 +139,173 @@ export default function People() {
 
   useEffect(() => { load(); }, [load]);
 
-  const selected = useMemo(() => members.find(m => m.user_id === selectedId) ?? null, [members, selectedId]);
   const rolesOf = useCallback((userId: string) => roles.filter(r => r.user_id === userId), [roles]);
 
-  const filtered = useMemo(() => members.filter(m => {
+  // Role counts (visible to Super Admin)
+  const superAdminMembers = useMemo(
+    () => members.filter(m => rolesOf(m.user_id).some(r => r.role === 'super_admin')),
+    [members, rolesOf],
+  );
+  const adminCount = useMemo(
+    () => new Set(roles.filter(r => r.role === 'admin').map(r => r.user_id)).size,
+    [roles],
+  );
+
+  // Enforce Admin visibility rule in UI too (also enforced by RLS): non-Super Admins never see other Admins
+  const visibleMembers = useMemo(() => {
+    if (isSuperAdmin) return members;
+    return members.filter(m => {
+      if (m.user_id === user?.id) return true;
+      const mRoles = rolesOf(m.user_id);
+      const isOtherAdmin = mRoles.some(r => r.role === 'admin') && !mRoles.some(r => r.role === 'super_admin');
+      return !isOtherAdmin;
+    });
+  }, [members, isSuperAdmin, user?.id, rolesOf]);
+
+  const filtered = useMemo(() => visibleMembers.filter(m => {
     const mine = rolesOf(m.user_id);
-    if (tab === 'staff' && !mine.some(r => r.role !== 'parent')) return false;
-    if (tab === 'parents' && !mine.some(r => r.role === 'parent')) return false;
+    if (tab === 'leaders' && !mine.some(r => r.role === 'super_admin' || r.role === 'admin')) return false;
+    if (tab === 'staff' && !mine.some(r => r.role === 'teacher' || r.role === 'coach')) return false;
+    if (tab === 'learners' && !mine.some(r => r.role === 'student' || r.role === 'parent')) return false;
     const q = query.trim().toLowerCase();
     return !q
       || m.full_name.toLowerCase().includes(q)
       || (m.username ?? '').toLowerCase().includes(q)
       || (m.email ?? '').toLowerCase().includes(q);
-  }), [members, tab, query, rolesOf]);
+  }), [visibleMembers, tab, query, rolesOf]);
 
+  const selected = useMemo(() => visibleMembers.find(m => m.user_id === selectedId) ?? null, [visibleMembers, selectedId]);
   const closeAdd = () => { setAdding(false); if (params.get('add')) setParams({}, { replace: true }); };
-  const visibleTabs: ('all' | 'staff' | 'parents' | 'invites')[] = invites.length > 0
-    ? ['all', 'staff', 'parents', 'invites']
-    : ['all', 'staff', 'parents'];
+
+  const allowedCreateRoles: SchRole[] = useMemo(() => {
+    if (!isSuperAdmin) return ['teacher', 'coach'];
+    const list: SchRole[] = ['teacher', 'coach'];
+    if (adminCount < 5) list.push('admin');
+    if (superAdminMembers.length < 2) list.push('super_admin');
+    return list;
+  }, [isSuperAdmin, adminCount, superAdminMembers.length]);
 
   return (
     <div className="sch-page">
       <PageHeader
         icon={<Users size={28} />}
-        title="People & Accounts"
-        subtitle="Create staff and parent accounts with a username and password, share their login details, and manage their roles."
-        actions={<button className="sch-btn sch-btn-primary" onClick={() => setAdding(true)}><UserPlus size={20} /> Create account</button>}
+        title="User & Role Management"
+        subtitle={
+          isSuperAdmin
+            ? 'Manage Super Admins (max 2), Admins (max 5), Teachers, Coaches, Students, and Parents.'
+            : 'View Super Admin contact details and add or manage Teacher and Coach accounts.'
+        }
+        actions={
+          <button className="sch-btn sch-btn-primary" onClick={() => setAdding(true)}>
+            <UserPlus size={20} /> {isSuperAdmin ? 'Create user account' : 'Add Teacher / Coach'}
+          </button>
+        }
       />
+
+      {/* Super Admin role capacity bar OR Admin's Super Admin Contact Card */}
+      {isSuperAdmin ? (
+        <div className="sch-stats" style={{ marginBottom: '1rem' }}>
+          <div className="sch-stat"><strong>{superAdminMembers.length} / 2</strong><span>Super Admins</span></div>
+          <div className="sch-stat"><strong>{adminCount} / 5</strong><span>Admins</span></div>
+          <div className="sch-stat">
+            <strong>{visibleMembers.filter(m => rolesOf(m.user_id).some(r => r.role === 'teacher' || r.role === 'coach')).length}</strong>
+            <span>Teachers &amp; Coaches</span>
+          </div>
+          <div className="sch-stat">
+            <strong>{visibleMembers.filter(m => rolesOf(m.user_id).some(r => r.role === 'student' || r.role === 'parent')).length}</strong>
+            <span>Students &amp; Parents</span>
+          </div>
+        </div>
+      ) : (
+        <section className="sch-card" style={{ marginBottom: '1rem' }}>
+          <h2 className="sch-card-title"><Shield size={20} /> Super Admin Contact Details</h2>
+          <div className="sch-grid-2">
+            {superAdminMembers.map(sa => (
+              <div key={sa.id} className="sch-inset" style={{ marginTop: 0, display: 'flex', gap: '.75rem', alignItems: 'center' }}>
+                <span className="sch-avatar">
+                  {sa.avatar_url ? <img src={sa.avatar_url} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} /> : initials(sa.full_name)}
+                </span>
+                <div>
+                  <strong>{sa.full_name}</strong>
+                  <div className="sch-muted" style={{ fontSize: '.86rem' }}>
+                    {sa.email && <span><Mail size={13} /> {sa.email} </span>}
+                    {sa.phone && <span>· <Phone size={13} /> {sa.phone}</span>}
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
 
       <div className="sch-toolbar">
         <div className="sch-tabs" role="tablist">
-          {visibleTabs.map(t => (
-            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'active' : ''} onClick={() => setTab(t)}>
-              {t === 'all' ? 'Everyone' : t === 'staff' ? 'Staff' : t === 'parents' ? 'Parents' : `Pending invites (${invites.length})`}
+          {([
+            { k: 'all', label: 'Everyone' },
+            { k: 'leaders', label: isSuperAdmin ? 'Super Admins & Admins' : 'Super Admins' },
+            { k: 'staff', label: 'Teachers & Coaches' },
+            { k: 'learners', label: 'Students & Parents' },
+          ] as const).map(t => (
+            <button key={t.k} role="tab" aria-selected={tab === t.k} className={tab === t.k ? 'active' : ''} onClick={() => setTab(t.k)}>
+              {t.label}
             </button>
           ))}
         </div>
-        {tab !== 'invites' && (
-          <div className="sch-search">
-            <Search size={18} />
-            <input placeholder="Search by name, username or email" value={query} onChange={e => setQuery(e.target.value)} />
-          </div>
-        )}
+        <div className="sch-search">
+          <Search size={18} />
+          <input placeholder="Search by name, username or email" value={query} onChange={e => setQuery(e.target.value)} />
+        </div>
       </div>
 
-      {loading ? <Loading /> : tab === 'invites' ? (
-        invites.length === 0 ? <Empty icon={<Clock size={36} />} title="No pending invites" /> : (
-          <div className="sch-card"><ul className="sch-list">
-            {invites.map(i => (
-              <li key={i.id} className="sch-list-row">
-                <span className="sch-avatar">{initials(i.full_name || i.email)}</span>
-                <span className="sch-list-main"><strong>{i.full_name || i.email}</strong><small>{i.email} · {ROLE_LABELS[i.role]}{i.student_id ? ` of ${fullName(students.find(s => s.id === i.student_id) ?? { first_name: '', last_name: '' })}` : ''}</small></span>
-                <button className="sch-btn sch-btn-ghost sch-btn-sm" onClick={() => setSharedLegacyInvite(i)}>Share</button>
-                <button className="sch-icon-btn" aria-label="Cancel invite" onClick={async () => {
-                  await supabase.from('sch_invites').delete().eq('id', i.id); toast.success('Invite cancelled.'); load();
-                }}><Trash2 size={20} /></button>
+      {loading ? <Loading /> : filtered.length === 0 ? (
+        <Empty icon={<Users size={36} />} title="No matching accounts" text="Create a teacher or coach account above, or enroll students from a Class List." />
+      ) : (
+        <div className="sch-card">
+          <ul className="sch-list">
+            {filtered.map(m => (
+              <li key={m.id}>
+                <button className="sch-list-row" onClick={() => setSelectedId(m.user_id)}>
+                  <span className="sch-avatar">
+                    {m.avatar_url
+                      ? <img src={m.avatar_url} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+                      : initials(m.full_name || m.username || m.email || '')}
+                  </span>
+                  <span className="sch-list-main">
+                    <strong>
+                      {m.full_name || m.username || m.email}
+                      {m.member_title && ['student', 'parent'].includes(m.member_title) && (
+                        <small style={{ marginLeft: '.45rem', fontWeight: 600, color: 'var(--sch-accent)', textTransform: 'capitalize' }}>
+                          ({m.member_title})
+                        </small>
+                      )}
+                    </strong>
+                    {(m.username || m.email || m.phone) && (
+                      <small className="sch-muted">
+                        {m.username ? `@${m.username}` : ''}
+                        {m.username && m.email ? ' · ' : ''}
+                        {m.email ?? ''}
+                        {m.phone ? ` · ${m.phone}` : ''}
+                      </small>
+                    )}
+                    <span className="sch-chips">
+                      {rolesOf(m.user_id).map(r => (
+                        <Badge key={r.id} tone="role">
+                          {ROLE_LABELS[r.role]}
+                          {!['parent', 'student', 'super_admin'].includes(r.role) ? ` · ${describeScope(r, cohorts)}` : ''}
+                        </Badge>
+                      ))}
+                    </span>
+                  </span>
+                </button>
               </li>
             ))}
-          </ul></div>
-        )
-      ) : filtered.length === 0 ? <Empty icon={<Users size={36} />} title="Nobody here yet" text="Tap “Create account” to set up your first teacher, coach, or parent account." /> : (
-        <div className="sch-card"><ul className="sch-list">
-          {filtered.map(m => (
-            <li key={m.id}>
-              <button className="sch-list-row" onClick={() => setSelectedId(m.user_id)}>
-                <span className="sch-avatar">{initials(m.full_name || m.username || m.email || '')}</span>
-                <span className="sch-list-main">
-                  <strong>{m.full_name || m.username || m.email}</strong>
-                  {(m.username || m.email) && (
-                    <small className="sch-muted">
-                      {m.username ? `@${m.username}` : ''}{m.username && m.email ? ' · ' : ''}{m.email ?? ''}
-                    </small>
-                  )}
-                  <span className="sch-chips">
-                    {rolesOf(m.user_id).map(r => <Badge key={r.id} tone="role">{ROLE_LABELS[r.role]}{r.role !== 'parent' && r.role !== 'super_admin' ? ` · ${describeScope(r, cohorts)}` : ''}</Badge>)}
-                  </span>
-                </span>
-              </button>
-            </li>
-          ))}
-        </ul></div>
+          </ul>
+        </div>
       )}
 
       {adding && school && (
         <CreateAccountModal
-          members={members}
-          students={students}
+          allowedRoles={allowedCreateRoles}
           onClose={closeAdd}
           onDone={async (creds) => {
             closeAdd();
@@ -488,7 +323,8 @@ export default function People() {
           roles={rolesOf(selected.user_id)}
           students={students}
           guardians={guardians.filter(g => g.user_id === selected.user_id)}
-          canGrantAdmin={isSuperAdmin}
+          isSuperAdmin={isSuperAdmin}
+          allowedRoles={allowedCreateRoles}
           onClose={() => setSelectedId(null)}
           onChanged={async () => { await load(); await refreshMe(); }}
           onPasswordReset={(creds) => { setSelectedId(null); setSharedCreds(creds); }}
@@ -503,81 +339,84 @@ export default function People() {
           onClose={() => setSharedCreds(null)}
         />
       )}
-
-      {sharedLegacyInvite && school && (
-        <LegacyInviteShare
-          invite={sharedLegacyInvite}
-          schoolName={school.name}
-          onClose={() => setSharedLegacyInvite(null)}
-        />
-      )}
     </div>
   );
 }
 
-function CreateAccountModal({ members, students, onClose, onDone }: {
-  members: Member[];
-  students: Student[];
+function CreateAccountModal({
+  allowedRoles,
+  onClose,
+  onDone,
+}: {
+  allowedRoles: SchRole[];
   onClose: () => void;
   onDone: (creds: AccountCredentials | null) => void;
 }) {
   const { school } = useSchool();
   const toast = useToast();
-  const [name, setName] = useState('');
+  const [firstName, setFirstName] = useState('');
+  const [lastName, setLastName] = useState('');
   const [username, setUsername] = useState('');
   const [usernameEdited, setUsernameEdited] = useState(false);
   const [password, setPassword] = useState(() => generatePassword());
   const [showPassword, setShowPassword] = useState(true);
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
-  const [scope, setScope] = useState<Scope>(EMPTY_SCOPE);
+  const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
+  const [scope, setScope] = useState<Scope>({ ...EMPTY_SCOPE, role: allowedRoles[0] ?? 'teacher' });
   const [busy, setBusy] = useState(false);
 
-  const handleNameChange = (value: string) => {
-    setName(value);
+  const syncSuggestedUsername = (f: string, l: string) => {
     if (!usernameEdited) {
-      setUsername(suggestUsername(value));
+      setUsername(suggestUsername(`${f} ${l}`));
+    }
+  };
+
+  const handlePhotoUpload = async (file: File | null) => {
+    if (!file || !school) return;
+    setUploadingPhoto(true);
+    try {
+      const url = await uploadSchoolPhoto(school.id, file);
+      setAvatarUrl(url);
+      toast.success('Headshot uploaded.');
+    } catch (err) {
+      toast.error(err);
+    } finally {
+      setUploadingPhoto(false);
     }
   };
 
   const save = async () => {
     if (!school) return;
-    const cleanName = name.trim();
+    const f = firstName.trim();
+    const l = lastName.trim();
+    if (!f || !l) return toast.error('Enter both Name and Surname.');
     const cleanUsername = username.trim().toLowerCase().replace(/^@/, '');
-    const cleanEmail = email.trim().toLowerCase();
-
-    if (!cleanName) return toast.error('Enter their full name.');
-    if (!/^[a-z0-9][a-z0-9._-]{2,31}$/.test(cleanUsername)) {
+    if (cleanUsername && !/^[a-z0-9][a-z0-9._-]{2,31}$/.test(cleanUsername)) {
       return toast.error('Username must be 3–32 characters using lowercase letters, numbers, dots, underscores, or hyphens.');
     }
-    if (password.length < 6) return toast.error('Password must be at least 6 characters.');
-    const problem = scopeIsValid(scope);
-    if (problem) return toast.error(problem);
-
-    const existing = members.find(m =>
-      (m.username && m.username.toLowerCase() === cleanUsername)
-      || (cleanEmail && (m.email ?? '').toLowerCase() === cleanEmail),
-    );
-    if (existing) {
-      return toast.error(`${existing.full_name || existing.username || existing.email} already has an account in this school. Click their name to add another role or reset their password.`);
-    }
+    if (password.length < 6) return toast.error('Temporary password must be at least 6 characters.');
 
     setBusy(true);
     try {
       const created = await createSchoolAccount({
         school_id: school.id,
-        full_name: cleanName,
+        full_name: `${f} ${l}`,
+        first_name: f,
+        last_name: l,
         username: cleanUsername,
         password,
-        email: cleanEmail || null,
+        email: email.trim().toLowerCase() || null,
         phone: phone.trim() || null,
+        avatar_url: avatarUrl,
         role: scope.role,
+        member_title: scope.role === 'class_rep' ? 'student' : scope.role,
+        must_reset_password: true,
         cohort_id: scope.cohort_id || null,
         grade: scope.grade || null,
         sport: scope.sport || null,
         subject: scope.subject.trim() || null,
-        student_id: scope.role === 'parent' ? scope.student_id : null,
-        relationship: scope.role === 'parent' ? scope.relationship : null,
       });
       toast.success(`Account created for ${created.full_name}.`);
       onDone({
@@ -609,71 +448,81 @@ function CreateAccountModal({ members, students, onClose, onDone }: {
         </>
       )}
     >
-      <p className="sch-muted" style={{ marginTop: 0 }}>
-        Set a username and password for this person. You’ll be able to share their login details straight away via WhatsApp, SMS, email, copy, or a printable card.
-      </p>
+      <div className="sch-photo-picker" style={{ marginBottom: '.75rem' }}>
+        <div className="sch-photo-circle">
+          {avatarUrl ? <img src={avatarUrl} alt="" /> : <Users size={24} />}
+        </div>
+        <div>
+          <label className="sch-btn sch-btn-ghost sch-btn-sm" style={{ cursor: 'pointer' }}>
+            <Upload size={16} /> {uploadingPhoto ? 'Uploading…' : avatarUrl ? 'Change headshot' : 'Upload headshot (optional)'}
+            <input type="file" accept="image/*" hidden disabled={uploadingPhoto} onChange={e => handlePhotoUpload(e.target.files?.[0] ?? null)} />
+          </label>
+        </div>
+      </div>
 
       <div className="sch-grid-2">
-        <Field label="Full name">
-          <input value={name} onChange={e => handleNameChange(e.target.value)} placeholder="e.g. Mrs N. Dlamini" />
+        <Field label="Name">
+          <input value={firstName} onChange={e => { setFirstName(e.target.value); syncSuggestedUsername(e.target.value, lastName); }} placeholder="e.g. Nomvula" />
         </Field>
-        <Field label="Username" hint="Used to sign in (lowercase, no spaces).">
+        <Field label="Surname">
+          <input value={lastName} onChange={e => { setLastName(e.target.value); syncSuggestedUsername(firstName, e.target.value); }} placeholder="e.g. Dlamini" />
+        </Field>
+      </div>
+
+      <div className="sch-grid-2">
+        <Field label="Username" hint="Used to sign in.">
           <input
             value={username}
             onChange={e => { setUsernameEdited(true); setUsername(e.target.value.toLowerCase().replace(/\s+/g, '')); }}
-            placeholder="e.g. n.dlamini"
-            autoComplete="off"
+            placeholder="e.g. nomvula.dlamini"
           />
         </Field>
+        <Field label="Temporary password" hint="User resets this on first sign-in.">
+          <div className="sch-password-row">
+            <input type={showPassword ? 'text' : 'password'} value={password} onChange={e => setPassword(e.target.value)} />
+            <button type="button" className="sch-btn sch-btn-ghost sch-btn-sm" onClick={() => setShowPassword(s => !s)}>
+              {showPassword ? <EyeOff size={16} /> : <Eye size={16} />}
+            </button>
+            <button type="button" className="sch-btn sch-btn-ghost sch-btn-sm" onClick={() => { setPassword(generatePassword()); setShowPassword(true); }}>
+              <RefreshCw size={15} />
+            </button>
+          </div>
+        </Field>
       </div>
-
-      <Field label="Password" hint="At least 6 characters. You can edit it or generate a new one.">
-        <div className="sch-password-row">
-          <input
-            type={showPassword ? 'text' : 'password'}
-            value={password}
-            onChange={e => setPassword(e.target.value)}
-            autoComplete="new-password"
-          />
-          <button
-            type="button"
-            className="sch-btn sch-btn-ghost sch-btn-sm"
-            onClick={() => setShowPassword(s => !s)}
-            aria-label={showPassword ? 'Hide password' : 'Show password'}
-          >
-            {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-          </button>
-          <button
-            type="button"
-            className="sch-btn sch-btn-ghost sch-btn-sm"
-            onClick={() => { setPassword(generatePassword()); setShowPassword(true); }}
-          >
-            <RefreshCw size={16} /> Generate
-          </button>
-        </div>
-      </Field>
 
       <div className="sch-grid-2">
-        <Field label="Email address (optional)" hint="For email sharing and optional email sign-in.">
-          <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="name@example.com" />
+        <Field label="School / Contact Email (optional)">
+          <input type="email" value={email} onChange={e => setEmail(e.target.value)} placeholder="n.dlamini@school.edu.za" />
         </Field>
-        <Field label="Phone / WhatsApp (optional)" hint="Pre-fills WhatsApp and SMS sharing.">
-          <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="e.g. 082 123 4567" />
+        <Field label="Phone / WhatsApp Number">
+          <input type="tel" value={phone} onChange={e => setPhone(e.target.value)} placeholder="082 123 4567" />
         </Field>
       </div>
 
-      <RoleScopeFields scope={scope} setScope={setScope} students={students} />
+      <RoleScopeFields scope={scope} setScope={setScope} allowedRoles={allowedRoles} />
     </Modal>
   );
 }
 
-function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin, onClose, onChanged, onPasswordReset }: {
+function PersonModal({
+  member,
+  isSelf,
+  roles,
+  students,
+  guardians,
+  isSuperAdmin,
+  allowedRoles,
+  onClose,
+  onChanged,
+  onPasswordReset,
+}: {
   member: Member;
   isSelf: boolean;
   roles: RoleAssignment[];
   students: Student[];
   guardians: Guardian[];
-  canGrantAdmin: boolean;
+  isSuperAdmin: boolean;
+  allowedRoles: SchRole[];
   onClose: () => void;
   onChanged: () => Promise<void>;
   onPasswordReset: (creds: AccountCredentials) => void;
@@ -681,24 +530,25 @@ function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin
   const { school, cohorts } = useSchool();
   const toast = useToast();
   const [addingRole, setAddingRole] = useState(false);
-  const [scope, setScope] = useState<Scope>(EMPTY_SCOPE);
+  const [scope, setScope] = useState<Scope>({ ...EMPTY_SCOPE, role: allowedRoles[0] ?? 'teacher' });
   const [editing, setEditing] = useState(false);
   const [editForm, setEditForm] = useState({
     full_name: member.full_name,
     username: member.username ?? '',
     email: member.email ?? '',
     phone: member.phone ?? '',
+    avatar_url: member.avatar_url ?? '',
   });
   const [resetting, setResetting] = useState(false);
   const [newPassword, setNewPassword] = useState(() => generatePassword());
   const [showNewPassword, setShowNewPassword] = useState(true);
   const [busy, setBusy] = useState(false);
 
-  const isTargetAdmin = roles.some(r => r.role === 'admin' || r.role === 'super_admin');
-  const canManageAccount = canGrantAdmin || !isTargetAdmin;
+  const isTargetLeader = roles.some(r => r.role === 'admin' || r.role === 'super_admin');
+  const canManageAccount = isSuperAdmin || !isTargetLeader;
 
   const removeRole = async (r: RoleAssignment) => {
-    if (!confirm(`Remove the ${ROLE_LABELS[r.role]} role (${describeScope(r, cohorts)}) from ${member.full_name}?`)) return;
+    if (!confirm(`Remove the ${ROLE_LABELS[r.role]} role from ${member.full_name}?`)) return;
     try {
       must(await supabase.from('sch_role_assignments').delete().eq('id', r.id));
       toast.success('Role removed.');
@@ -708,21 +558,18 @@ function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin
 
   const addRole = async () => {
     if (!school) return;
-    const problem = scopeIsValid(scope);
-    if (problem) return toast.error(problem);
     try {
-      await grantRole(school.id, member.user_id, scope);
+      must(await supabase.from('sch_role_assignments').insert({
+        school_id: school.id,
+        user_id: member.user_id,
+        role: scope.role,
+        cohort_id: scope.cohort_id || null,
+        grade: scope.grade || null,
+        sport: scope.sport || null,
+        subject: scope.subject.trim() || null,
+      }));
       toast.success('Role added.');
       setAddingRole(false);
-      setScope(EMPTY_SCOPE);
-      await onChanged();
-    } catch (err) { toast.error(err); }
-  };
-
-  const unlinkChild = async (g: Guardian) => {
-    try {
-      must(await supabase.from('sch_guardians').delete().eq('id', g.id));
-      toast.success('Child unlinked.');
       await onChanged();
     } catch (err) { toast.error(err); }
   };
@@ -737,6 +584,7 @@ function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin
         username: editForm.username.trim().toLowerCase().replace(/^@/, '') || undefined,
         email: editForm.email.trim(),
         phone: editForm.phone.trim(),
+        avatar_url: editForm.avatar_url,
       });
       toast.success('Account details updated.');
       setEditing(false);
@@ -754,7 +602,7 @@ function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin
     setBusy(true);
     try {
       const res = await resetSchoolAccountPassword(school.id, member.user_id, newPassword);
-      toast.success('Password updated.');
+      toast.success('Temporary password set.');
       onPasswordReset({
         full_name: res.full_name || member.full_name,
         username: res.username || member.username || member.email || '',
@@ -773,11 +621,11 @@ function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin
 
   const removeMember = async () => {
     if (!school) return;
-    if (!confirm(`Remove ${member.full_name || member.username || member.email} from ${school.name}? They will lose access immediately.`)) return;
+    if (!confirm(`Delete ${member.full_name || member.username}'s account from ${school.name}?`)) return;
     setBusy(true);
     try {
       await removeSchoolAccount(school.id, member.user_id);
-      toast.success('Person removed from school.');
+      toast.success('Account removed from school.');
       onClose();
       await onChanged();
     } catch (err) {
@@ -788,14 +636,25 @@ function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin
   };
 
   return (
-    <Modal title={member.full_name || member.username || member.email || 'Person'} onClose={onClose} wide>
+    <Modal title={member.full_name || member.username || 'Account Details'} onClose={onClose} wide>
       <div className="sch-person-meta">
-        <p className="sch-muted" style={{ margin: 0 }}>
-          {member.username ? <><strong>@{member.username}</strong></> : null}
-          {member.username && member.email ? ' · ' : null}
-          {member.email ?? (!member.username ? 'No email on file' : null)}
-          {member.phone ? ` · ${member.phone}` : ''}
-        </p>
+        <div style={{ display: 'flex', gap: '.75rem', alignItems: 'center' }}>
+          <span className="sch-avatar">
+            {member.avatar_url
+              ? <img src={member.avatar_url} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+              : initials(member.full_name)}
+          </span>
+          <div>
+            <p className="sch-muted" style={{ margin: 0 }}>
+              {member.username ? <strong>@{member.username}</strong> : null}
+              {member.member_title ? ` · Title: ${member.member_title.replace('_', ' ')}` : ''}
+            </p>
+            <p className="sch-muted" style={{ margin: 0, fontSize: '.86rem' }}>
+              {member.email || 'No email on file'}{member.phone ? ` · ${member.phone}` : ''}
+            </p>
+          </div>
+        </div>
+
         {canManageAccount && (
           <div className="sch-person-actions">
             <button type="button" className="sch-btn sch-btn-ghost sch-btn-sm" onClick={() => { setEditing(v => !v); setResetting(false); }}>
@@ -808,22 +667,29 @@ function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin
         )}
       </div>
 
-      {editing && (
+      {editing && school && (
         <div className="sch-inset">
           <div className="sch-grid-2">
-            <Field label="Full name">
-              <input value={editForm.full_name} onChange={e => setEditForm(f => ({ ...f, full_name: e.target.value }))} />
-            </Field>
-            <Field label="Username">
-              <input value={editForm.username} onChange={e => setEditForm(f => ({ ...f, username: e.target.value.toLowerCase().replace(/\s+/g, '') }))} placeholder="e.g. n.dlamini" />
-            </Field>
-            <Field label="Email (optional)">
-              <input type="email" value={editForm.email} onChange={e => setEditForm(f => ({ ...f, email: e.target.value }))} />
-            </Field>
-            <Field label="Phone / WhatsApp (optional)">
-              <input type="tel" value={editForm.phone} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} />
-            </Field>
+            <Field label="Full name"><input value={editForm.full_name} onChange={e => setEditForm(f => ({ ...f, full_name: e.target.value }))} /></Field>
+            <Field label="Username"><input value={editForm.username} onChange={e => setEditForm(f => ({ ...f, username: e.target.value.toLowerCase().replace(/\s+/g, '') }))} /></Field>
+            <Field label="Email"><input type="email" value={editForm.email} onChange={e => setEditForm(f => ({ ...f, email: e.target.value }))} /></Field>
+            <Field label="Phone"><input type="tel" value={editForm.phone} onChange={e => setEditForm(f => ({ ...f, phone: e.target.value }))} /></Field>
           </div>
+          <Field label="Headshot">
+            <input
+              type="file"
+              accept="image/*"
+              onChange={async e => {
+                const file = e.target.files?.[0];
+                if (!file) return;
+                try {
+                  const url = await uploadSchoolPhoto(school.id, file);
+                  setEditForm(f => ({ ...f, avatar_url: url }));
+                  toast.success('Photo uploaded — click Save details.');
+                } catch (err) { toast.error(err); }
+              }}
+            />
+          </Field>
           <div className="sch-row-end">
             <button type="button" className="sch-btn sch-btn-ghost" onClick={() => setEditing(false)}>Cancel</button>
             <button type="button" className="sch-btn sch-btn-primary" onClick={saveDetails} disabled={busy}>{busy ? 'Saving…' : 'Save details'}</button>
@@ -833,14 +699,9 @@ function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin
 
       {resetting && (
         <div className="sch-inset">
-          <Field label="New password" hint="After saving, you can share the updated credentials via WhatsApp, SMS, email, copy, or print.">
+          <Field label="Temporary password" hint="They will be prompted to create their own password upon logging in.">
             <div className="sch-password-row">
-              <input
-                type={showNewPassword ? 'text' : 'password'}
-                value={newPassword}
-                onChange={e => setNewPassword(e.target.value)}
-                autoComplete="new-password"
-              />
+              <input type={showNewPassword ? 'text' : 'password'} value={newPassword} onChange={e => setNewPassword(e.target.value)} />
               <button type="button" className="sch-btn sch-btn-ghost sch-btn-sm" onClick={() => setShowNewPassword(s => !s)}>
                 {showNewPassword ? <EyeOff size={18} /> : <Eye size={18} />}
               </button>
@@ -858,13 +719,13 @@ function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin
         </div>
       )}
 
-      <h3 className="sch-subhead">Roles</h3>
+      <h3 className="sch-subhead">Assigned Roles</h3>
       <ul className="sch-list">
         {roles.map(r => (
           <li key={r.id} className="sch-list-row">
             <Badge tone="role">{ROLE_LABELS[r.role]}</Badge>
             <span className="sch-list-main">{describeScope(r, cohorts)}</span>
-            {(canGrantAdmin || !['admin', 'super_admin'].includes(r.role)) && (
+            {(isSuperAdmin || !['admin', 'super_admin'].includes(r.role)) && (
               <button className="sch-icon-btn" aria-label="Remove role" onClick={() => removeRole(r)}><Trash2 size={20} /></button>
             )}
           </li>
@@ -873,14 +734,13 @@ function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin
 
       {guardians.length > 0 && (
         <>
-          <h3 className="sch-subhead">Children</h3>
+          <h3 className="sch-subhead">Linked Learners</h3>
           <ul className="sch-list">
             {guardians.map(g => {
               const s = students.find(x => x.id === g.student_id);
               return (
                 <li key={g.id} className="sch-list-row">
-                  <span className="sch-list-main"><strong>{s ? fullName(s) : 'Learner'}</strong><small>{g.relationship} · {s?.grade}</small></span>
-                  <button className="sch-icon-btn" aria-label="Unlink child" onClick={() => unlinkChild(g)}><Trash2 size={20} /></button>
+                  <span className="sch-list-main"><strong>{s ? fullName(s) : 'Learner'}</strong><small>{s?.grade}</small></span>
                 </li>
               );
             })}
@@ -888,22 +748,26 @@ function PersonModal({ member, isSelf, roles, students, guardians, canGrantAdmin
         </>
       )}
 
-      {addingRole ? (
-        <div className="sch-inset">
-          <RoleScopeFields scope={scope} setScope={setScope} students={students} />
-          <div className="sch-row-end">
-            <button className="sch-btn sch-btn-ghost" onClick={() => setAddingRole(false)}>Cancel</button>
-            <button className="sch-btn sch-btn-primary" onClick={addRole}>Save role</button>
+      {canManageAccount && (
+        addingRole ? (
+          <div className="sch-inset">
+            <RoleScopeFields scope={scope} setScope={setScope} allowedRoles={allowedRoles} />
+            <div className="sch-row-end">
+              <button className="sch-btn sch-btn-ghost" onClick={() => setAddingRole(false)}>Cancel</button>
+              <button className="sch-btn sch-btn-primary" onClick={addRole}>Assign role</button>
+            </div>
           </div>
-        </div>
-      ) : (
-        <button className="sch-btn sch-btn-ghost sch-btn-block" onClick={() => setAddingRole(true)}><UserPlus size={20} /> Add another role or child</button>
+        ) : (
+          <button className="sch-btn sch-btn-ghost sch-btn-block" onClick={() => setAddingRole(true)}>
+            <UserPlus size={20} /> Assign additional role
+          </button>
+        )
       )}
 
       {canManageAccount && !isSelf && (
         <div style={{ marginTop: '1.25rem', paddingTop: '1rem', borderTop: '1px solid var(--sch-border)' }}>
           <button type="button" className="sch-btn sch-btn-ghost sch-danger" onClick={removeMember} disabled={busy}>
-            <Trash2 size={18} /> Remove from school
+            <Trash2 size={18} /> Delete account from school
           </button>
         </div>
       )}

@@ -1,5 +1,5 @@
 /* eslint-disable react-refresh/only-export-components */
-import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { CheckCircle2, AlertTriangle, Info, X } from 'lucide-react';
 
@@ -40,11 +40,13 @@ export function ToastProvider({ children }: { children: ReactNode }) {
 
 export function useToast() {
   const show = useContext(ToastContext);
-  return {
+  // Memoised so callers can list the returned object in effect/callback dependency arrays
+  // without re-running them on every render.
+  return useMemo(() => ({
     success: (text: string) => show(text, 'success'),
     error: (err: unknown) => show(err instanceof Error ? err.message : String(err), 'error'),
     info: (text: string) => show(text, 'info'),
-  };
+  }), [show]);
 }
 
 // ---------------------------------------------------------------------------

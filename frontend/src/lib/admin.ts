@@ -123,6 +123,98 @@ export async function reviewApplication(
   await sendStatusEmail(updated, decision, reason);
 }
 
+// ============ SCHOOL APPLICATIONS ============
+
+export interface SchoolAddressLines {
+  street?: string;
+  suburb?: string;
+  city?: string;
+  code?: string;
+}
+
+export interface SchoolPrimaryContact {
+  first_name?: string;
+  last_name?: string;
+  id_passport?: string;
+  email?: string;
+  phone?: string;
+  photo_url?: string | null;
+}
+
+export interface SchoolApplicationSummary {
+  id: string;
+  name: string;
+  trading_name: string | null;
+  school_phase: 'primary' | 'high';
+  ownership_type: 'public' | 'private';
+  emis_or_reg_number: string | null;
+  email: string | null;
+  office_phone: string | null;
+  admin_phone: string | null;
+  street_address: SchoolAddressLines;
+  postal_same_as_street: boolean;
+  postal_address: SchoolAddressLines;
+  registration_cert_path: string | null;
+  registration_cert_url: string | null;
+  primary_contact: SchoolPrimaryContact;
+  approval_status: 'pending' | 'approved' | 'declined';
+  approval_reason: string | null;
+  submitted_at: string | null;
+  created_at: string;
+}
+
+export async function getPendingSchoolApplications(): Promise<SchoolApplicationSummary[]> {
+  try {
+    const res = await fetch(`${AI_API_BASE}/schools/admin/applications?status=pending`, {
+      headers: { ...(await getAuthHeaders()) },
+    });
+    if (!res.ok) {
+      let detail = 'Failed to load school applications';
+      try { detail = (await res.json())?.detail || detail; } catch { /* ignore */ }
+      throw new Error(detail);
+    }
+    return (await res.json()) as SchoolApplicationSummary[];
+  } catch (err) {
+    console.warn('Could not fetch school applications via API, falling back to Supabase:', err);
+    const { data, error } = await supabase
+      .from('sch_schools')
+      .select('*')
+      .eq('approval_status', 'pending')
+      .order('submitted_at', { ascending: true });
+    if (error) return [];
+    const list = (data ?? []) as SchoolApplicationSummary[];
+    return Promise.all(
+      list.map(async (s) => {
+        let certUrl: string | null = null;
+        if (s.registration_cert_path) {
+          const { data: signed } = await supabase.storage
+            .from('school-files')
+            .createSignedUrl(s.registration_cert_path, 3600);
+          certUrl = signed?.signedUrl ?? null;
+        }
+        return { ...s, registration_cert_url: certUrl };
+      }),
+    );
+  }
+}
+
+export async function reviewSchoolApplication(
+  schoolId: string,
+  decision: 'approved' | 'declined',
+  reason?: string,
+): Promise<void> {
+  const res = await fetch(`${AI_API_BASE}/schools/admin/applications/${encodeURIComponent(schoolId)}/review`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
+    body: JSON.stringify({ decision, reason: reason ?? null }),
+  });
+  if (!res.ok) {
+    let detail = 'Failed to review school application';
+    try { detail = (await res.json())?.detail || detail; } catch { /* ignore */ }
+    throw new Error(detail);
+  }
+}
+
 // ============ ACCOUNTS ============
 
 export interface AccountFilters {
@@ -246,15 +338,16 @@ export interface AdminDashboardStats {
 }
 
 export async function getAdminDashboardStats(): Promise<AdminDashboardStats> {
-  const [pending, total, approvedPros, suspendedBlocked] = await Promise.all([
+  const [pending, pendingSchools, total, approvedPros, suspendedBlocked] = await Promise.all([
     getPendingApplications(),
+    getPendingSchoolApplications(),
     supabase.from('profiles').select('*', { count: 'exact', head: true }),
     supabase.from('profiles').select('*', { count: 'exact', head: true }).in('role', ['tutor', 'coach']).eq('status', 'approved'),
     supabase.from('profiles').select('*', { count: 'exact', head: true }).in('status', ['suspended', 'blocked']),
   ]);
 
   return {
-    pendingApplications: pending.length,
+    pendingApplications: pending.length + pendingSchools.length,
     totalAccounts: total.count ?? 0,
     approvedProfessionals: approvedPros.count ?? 0,
     suspendedOrBlocked: suspendedBlocked.count ?? 0,

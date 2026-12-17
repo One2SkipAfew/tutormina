@@ -2,14 +2,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
-import { loadCohorts, must, supabase } from '../lib/api';
-import type { Cohort, RoleAssignment, School, Student, ViewMode } from '../lib/types';
+import { checkLandmarkReminders, loadCohorts, must, supabase } from '../lib/api';
+import type { Cohort, Member, RoleAssignment, School, Student, ViewMode } from '../lib/types';
 
 interface SchoolContextValue {
   loading: boolean;
   schools: School[];
   school: School | null;
-  member: { full_name: string; username: string | null; email: string | null } | null;
+  member: Member | null;
   assignments: RoleAssignment[];
   cohorts: Cohort[];
   children: Student[];
@@ -19,7 +19,14 @@ interface SchoolContextValue {
   switchSchool: (id: string) => void;
   refresh: () => Promise<void>;
   isSuperAdmin: boolean;
+  isAdmin: boolean;
   isLeader: boolean;
+  isStaff: boolean;
+  /** Teaches at least one class or extra-mural (teacher/coach). Admins are oversight, not teachers. */
+  isTeacher: boolean;
+  isClassRep: boolean;
+  mustResetPassword: boolean;
+  clearMustResetPassword: () => void;
 }
 
 const SchoolContext = createContext<SchoolContextValue | undefined>(undefined);
@@ -31,7 +38,7 @@ function readPref(key: string): string | null {
   try { return window.localStorage.getItem(key); } catch { return null; }
 }
 function writePref(key: string, value: string) {
-  try { window.localStorage.setItem(key, value); } catch { /* private mode — preference just isn't remembered */ }
+  try { window.localStorage.setItem(key, value); } catch { /* private mode */ }
 }
 
 function viewsFor(assignments: RoleAssignment[]): ViewMode[] {
@@ -40,7 +47,7 @@ function viewsFor(assignments: RoleAssignment[]): ViewMode[] {
   if (roles.has('super_admin') || roles.has('admin')) views.push('leader');
   if (roles.has('teacher')) views.push('teacher');
   if (roles.has('coach')) views.push('coach');
-  if (roles.has('parent')) views.push('parent');
+  if (roles.has('parent') || roles.has('student')) views.push('parent');
   return views;
 }
 
@@ -49,67 +56,98 @@ export function SchoolProvider({ children: content }: { children: ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [schools, setSchools] = useState<School[]>([]);
   const [schoolId, setSchoolId] = useState<string | null>(readPref(SCHOOL_KEY));
-  const [member, setMember] = useState<SchoolContextValue['member']>(null);
+  const [member, setMember] = useState<Member | null>(null);
   const [assignments, setAssignments] = useState<RoleAssignment[]>([]);
   const [cohorts, setCohorts] = useState<Cohort[]>([]);
   const [kids, setKids] = useState<Student[]>([]);
+  const [mustResetPassword, setMustResetPassword] = useState(false);
+  const [repByEnrollment, setRepByEnrollment] = useState(false);
   const [view, setViewState] = useState<ViewMode>((readPref(VIEW_KEY) as ViewMode) || 'leader');
   const bootstrapped = useRef<string | null>(null);
 
-  /**
-   * First load after sign-in: accept any invites sent to this email, and finish a school
-   * registration that had to wait for email confirmation.
-   */
   const bootstrap = useCallback(async () => {
     if (!user || bootstrapped.current === user.id) return;
     bootstrapped.current = user.id;
     const meta = user.user_metadata ?? {};
     const name = meta.full_name || `${meta.first_name ?? ''} ${meta.last_name ?? ''}`.trim();
     await supabase.rpc('sch_claim_invites', { p_full_name: name || null });
-
-    const pending = meta.pending_school as { name: string; phone?: string; address?: string } | undefined;
-    if (pending?.name) {
-      const { count } = await supabase.from('sch_members').select('id', { count: 'exact', head: true }).eq('user_id', user.id);
-      if (!count) {
-        const { data: id } = await supabase.rpc('sch_register_school', {
-          p_name: pending.name, p_full_name: name, p_email: user.email, p_phone: pending.phone ?? null, p_address: pending.address ?? null,
-        });
-        if (id) writePref(SCHOOL_KEY, id as string);
-      }
-      await supabase.auth.updateUser({ data: { pending_school: null } });
-    }
   }, [user]);
 
   const refresh = useCallback(async () => {
     if (!user) {
-      setSchools([]); setAssignments([]); setCohorts([]); setKids([]); setMember(null); setLoading(false);
+      setSchools([]); setAssignments([]); setCohorts([]); setKids([]); setMember(null);
+      setMustResetPassword(false); setRepByEnrollment(false); setLoading(false);
       return;
     }
     setLoading(true);
     try {
       await bootstrap();
-      const rows = must(await supabase.from('sch_members').select('full_name, username, email, school_id, sch_schools(*)').eq('user_id', user.id)) as unknown as
-        { full_name: string; username: string | null; email: string | null; school_id: string; sch_schools: School | null }[];
+      const [acctRes, memberRowsRes] = await Promise.all([
+        supabase.from('sch_accounts').select('must_reset_password').eq('user_id', user.id).maybeSingle(),
+        supabase.from('sch_members').select('*, sch_schools(*)').eq('user_id', user.id),
+      ]);
+      setMustResetPassword(!!acctRes.data?.must_reset_password);
+
+      const rows = (must(memberRowsRes) ?? []) as unknown as (Member & { sch_schools: School | null })[];
       const list = rows.map(r => r.sch_schools).filter((s): s is School => !!s);
 
       const preferred = readPref(SCHOOL_KEY);
       const active = list.find(s => s.id === (schoolId ?? preferred)) ?? list[0] ?? null;
-      if (!active) { setSchools(list); setAssignments([]); setCohorts([]); setKids([]); setMember(null); return; }
+      if (!active) {
+        setSchools(list); setAssignments([]); setCohorts([]); setKids([]); setMember(null);
+        return;
+      }
 
-      const [mine, cohortList, guardianRows] = await Promise.all([
+      const [mine, cohortList, guardianRows, directStudentsRes] = await Promise.all([
         supabase.from('sch_role_assignments').select('*').eq('school_id', active.id).eq('user_id', user.id),
         loadCohorts(active.id),
         supabase.from('sch_guardians').select('sch_students(*)').eq('school_id', active.id).eq('user_id', user.id),
+        supabase
+          .from('sch_students')
+          .select('*')
+          .eq('school_id', active.id)
+          .or(`user_id.eq.${user.id},parent_user_id.eq.${user.id}`),
       ]);
-      // Set the school and its roles in one go: pages gate on the role, so a school without
-      // its roles loaded would briefly look like a parent and get redirected.
-      const me = rows.find(r => r.school_id === active.id);
-      setMember(me ? { full_name: me.full_name, username: me.username, email: me.email } : null);
-      setAssignments(must(mine) as RoleAssignment[]);
+
+      const meRow = rows.find(r => r.school_id === active.id) ?? null;
+      setMember(meRow);
+      const myRoles = must(mine) as RoleAssignment[];
+      setAssignments(myRoles);
       setCohorts(cohortList);
-      setKids(((must(guardianRows) as unknown as { sch_students: Student | null }[]).map(g => g.sch_students).filter(Boolean)) as Student[]);
+
+      const guardianKids = ((must(guardianRows) as unknown as { sch_students: Student | null }[])
+        .map(g => g.sch_students)
+        .filter((s): s is Student => !!s));
+      const directKids = (directStudentsRes.data ?? []) as Student[];
+      const seenKids = new Map<string, Student>();
+      for (const k of [...directKids, ...guardianKids]) seenKids.set(k.id, k);
+      const linkedStudents = Array.from(seenKids.values());
+      setKids(linkedStudents);
+
+      if (linkedStudents.length > 0) {
+        const studentIds = linkedStudents.map(s => s.id);
+        const { data: csRows } = await supabase
+          .from('sch_cohort_students')
+          .select('student_id, is_student_rep, is_parent_rep')
+          .in('student_id', studentIds);
+        const isRep = (csRows ?? []).some(cs => {
+          const st = seenKids.get(cs.student_id);
+          if (!st) return false;
+          return (cs.is_student_rep && st.user_id === user.id)
+            || (cs.is_parent_rep && (st.parent_user_id === user.id || guardianKids.some(g => g.id === st.id)));
+        });
+        setRepByEnrollment(isRep);
+      } else {
+        setRepByEnrollment(false);
+      }
+
       setSchools(list);
       if (active.id !== schoolId) setSchoolId(active.id);
+
+      // Fire any due opt-in reminders into platform notifications for teachers/coaches
+      if (myRoles.some(r => r.role === 'teacher' || r.role === 'coach')) {
+        checkLandmarkReminders(active.id);
+      }
     } finally {
       setLoading(false);
     }
@@ -122,15 +160,22 @@ export function SchoolProvider({ children: content }: { children: ReactNode }) {
 
   const setView = useCallback((v: ViewMode) => { setViewState(v); writePref(VIEW_KEY, v); }, []);
   const switchSchool = useCallback((id: string) => { setSchoolId(id); writePref(SCHOOL_KEY, id); }, []);
+  const clearMustResetPassword = useCallback(() => setMustResetPassword(false), []);
 
   const school = schools.find(s => s.id === schoolId) ?? schools[0] ?? null;
   const isSuperAdmin = assignments.some(a => a.role === 'super_admin');
-  const isLeader = isSuperAdmin || assignments.some(a => a.role === 'admin' && !a.cohort_id && !a.grade && !a.sport);
+  const isAdmin = assignments.some(a => a.role === 'admin');
+  const isLeader = isSuperAdmin || isAdmin;
+  const isStaff = isLeader || assignments.some(a => a.role === 'teacher' || a.role === 'coach');
+  const isTeacher = assignments.some(a => a.role === 'teacher' || a.role === 'coach');
+  const isClassRep = assignments.some(a => a.role === 'class_rep') || repByEnrollment;
 
   return (
     <SchoolContext.Provider value={{
       loading, schools, school, member, assignments, cohorts, children: kids, views,
-      view: effectiveView, setView, switchSchool, refresh, isSuperAdmin, isLeader,
+      view: effectiveView, setView, switchSchool, refresh,
+      isSuperAdmin, isAdmin, isLeader, isStaff, isTeacher, isClassRep,
+      mustResetPassword, clearMustResetPassword,
     }}>
       {content}
     </SchoolContext.Provider>

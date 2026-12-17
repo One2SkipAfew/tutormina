@@ -112,7 +112,7 @@ ALLOWED_ORIGINS = [
     o.strip()
     for o in os.getenv(
         "ALLOWED_ORIGINS",
-        "http://localhost:5173,http://localhost:3000,https://tutormina.netlify.app,https://tutormina.africa,https://www.tutormina.africa,https://schools.tutormina.africa",
+        "http://localhost:5173,http://localhost:5555,http://localhost:3000,https://tutormina.netlify.app,https://tutormina.africa,https://www.tutormina.africa,https://schools.tutormina.africa",
     ).split(",")
     if o.strip()
 ]
@@ -1351,6 +1351,7 @@ _schools.register(
     supabase_url=SUPABASE_URL,
     supabase_service_key=SUPABASE_SERVICE_ROLE_KEY,
     send_email=lambda to, subject, html, reply_to=None: _send_email(to, subject, html, reply_to=reply_to),
+    extract_pdf_text=_extract_pdf_text,
 )
 
 

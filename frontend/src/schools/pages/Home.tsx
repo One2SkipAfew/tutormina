@@ -1,24 +1,32 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  BookOpen, ClipboardCheck, FileText, FolderOpen, Megaphone, MessageCircle, School as SchoolIcon,
-  Sparkles, Trophy, UserPlus, Users, Video, CalendarClock, Database, ChevronRight,
+  AlertCircle, Award, Bell, BookOpen, Calendar, CheckCircle2, ChevronRight,
+  Clock, FolderOpen, MessageCircle, School as SchoolIcon, Settings, Sparkles,
+  Target, Trophy, User, UserPlus, Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSchool } from '../context/SchoolContext';
-import { cohortsForView, formatDate, fullName, must, supabase, timeAgo } from '../lib/api';
-import type { Assessment, Course, LiveClass, Resource } from '../lib/types';
-import { Badge, Empty, Loading, useToast } from '../components/ui';
+import {
+  checkLandmarkReminders, cohortsForView, formatDate, must, supabase, viewDisplayLabel,
+} from '../lib/api';
+import type { Landmark, LandmarkAssignment, Resource } from '../lib/types';
+import { Badge, Empty } from '../components/ui';
 
-interface Tile { to: string; label: string; icon: LucideIcon; hint?: string }
+interface TileItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  hint?: string;
+}
 
-function Tiles({ tiles }: { tiles: Tile[] }) {
+function Tiles({ tiles }: { tiles: TileItem[] }) {
   return (
     <div className="sch-tiles">
       {tiles.map(t => (
-        <Link key={t.label} to={t.to} className="sch-tile">
-          <t.icon size={30} />
+        <Link key={t.to + t.label} to={t.to} className="sch-tile">
+          <t.icon size={28} />
           <span>{t.label}</span>
           {t.hint && <small>{t.hint}</small>}
         </Link>
@@ -27,227 +35,352 @@ function Tiles({ tiles }: { tiles: Tile[] }) {
   );
 }
 
-function useUnreadCount() {
-  const { user } = useAuth();
-  const [count, setCount] = useState(0);
-  useEffect(() => {
-    if (!user) return;
-    supabase.from('sch_conversation_members').select('last_read_at, sch_conversations(last_message_at)').eq('user_id', user.id)
-      .then(({ data }) => {
-        const rows = (data ?? []) as unknown as { last_read_at: string | null; sch_conversations: { last_message_at: string } | null }[];
-        setCount(rows.filter(r => r.sch_conversations && (!r.last_read_at || r.last_read_at < r.sch_conversations.last_message_at)).length);
-      });
-  }, [user]);
-  return count;
-}
-
-function NoticeList({ notices }: { notices: Resource[] }) {
-  if (!notices.length) return <p className="sch-muted">No notices yet.</p>;
-  return (
-    <ul className="sch-list">
-      {notices.map(n => (
-        <li key={n.id}>
-          <Link to="/app/resources" className="sch-list-row">
-            <Megaphone size={22} className="sch-accent" />
-            <span className="sch-list-main"><strong>{n.title}</strong>{n.body && <small>{n.body.slice(0, 110)}{n.body.length > 110 ? '…' : ''}</small>}</span>
-            <small className="sch-muted">{timeAgo(n.created_at)}</small>
-          </Link>
-        </li>
-      ))}
-    </ul>
-  );
-}
-
 export default function Home() {
-  const { school, member, view, assignments, cohorts, children, isSuperAdmin, refresh } = useSchool();
-  const toast = useToast();
-  const unread = useUnreadCount();
-  const [notices, setNotices] = useState<Resource[]>([]);
-  const [upcoming, setUpcoming] = useState<(Assessment & { course: Course })[]>([]);
-  const [live, setLive] = useState<LiveClass[]>([]);
-  const [stats, setStats] = useState<{ learners: number; staff: number } | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [seeding, setSeeding] = useState(false);
+  const { user } = useAuth();
+  const {
+    school, member, view, cohorts, assignments, children, isClassRep,
+    isTeacher,
+  } = useSchool();
 
-  const myCohorts = view === 'parent' ? [] : cohortsForView(view, assignments, cohorts);
+  const myCohorts = useMemo(
+    () => (view === 'leader' ? cohorts : cohortsForView(view, assignments, cohorts, user?.id)),
+    [view, cohorts, assignments, user?.id],
+  );
+
+  const [studentCount, setStudentCount] = useState(0);
+  const [staffCount, setStaffCount] = useState(0);
+  const [landmarks, setLandmarks] = useState<Landmark[]>([]);
+  const [landmarkAsgs, setLandmarkAsgs] = useState<LandmarkAssignment[]>([]);
+  const [resources, setResources] = useState<Resource[]>([]);
+  const [reminders, setReminders] = useState<{ id: string; title: string; body: string | null }[]>([]);
 
   useEffect(() => {
-    if (!school) return;
-    let cancelled = false;
-    (async () => {
-      setLoading(true);
-      const today = new Date().toISOString().slice(0, 10);
-      const [n, a, l] = await Promise.all([
-        supabase.from('sch_resources').select('*').eq('school_id', school.id).order('created_at', { ascending: false }).limit(5),
-        supabase.from('sch_assessments').select('*, course:sch_courses!inner(*)').eq('course.school_id', school.id)
-          .gte('due_date', today).order('due_date').limit(8),
-        supabase.from('sch_live_classes').select('*').eq('school_id', school.id).neq('status', 'ended')
-          .gte('starts_at', new Date(Date.now() - 3 * 3600_000).toISOString()).order('starts_at').limit(4),
-      ]);
-      if (cancelled) return;
-      setNotices((n.data ?? []) as Resource[]);
-      setUpcoming((a.data ?? []) as (Assessment & { course: Course })[]);
-      setLive((l.data ?? []) as LiveClass[]);
-      if (view === 'leader') {
-        const [s, m] = await Promise.all([
-          supabase.from('sch_students').select('id', { count: 'exact', head: true }).eq('school_id', school.id),
-          supabase.from('sch_role_assignments').select('user_id').eq('school_id', school.id).neq('role', 'parent'),
-        ]);
-        if (!cancelled) setStats({ learners: s.count ?? 0, staff: new Set((m.data ?? []).map(r => r.user_id)).size });
+    if (!school || !user) return;
+    let active = true;
+
+    const loadDashboard = async () => {
+      if (view === 'teacher' || view === 'coach') {
+        await checkLandmarkReminders(school.id);
       }
-      setLoading(false);
-    })();
-    return () => { cancelled = true; };
-  }, [school, view]);
 
-  const seedDemo = async () => {
-    if (!school) return;
-    setSeeding(true);
-    try {
-      must(await supabase.rpc('sch_seed_demo', { p_school: school.id }));
-      await refresh();
-      toast.success('Demo classes, teams, learners and marks have been added.');
-    } catch (err) {
-      toast.error(err);
-    } finally {
-      setSeeding(false);
-    }
-  };
+      const cohortIds = myCohorts.map(c => c.id);
+      const [lmRes, resRes, notifRes] = await Promise.all([
+        supabase.from('sch_landmarks').select('*').eq('school_id', school.id).order('due_date', { ascending: true }),
+        supabase.from('sch_resources').select('*').eq('school_id', school.id).order('created_at', { ascending: false }).limit(20),
+        supabase
+          .from('notifications')
+          .select('id, title, body')
+          .eq('user_id', user.id)
+          .eq('is_read', false)
+          .order('created_at', { ascending: false })
+          .limit(6),
+      ]);
 
-  const firstName = (member?.full_name ?? '').split(' ')[0];
-  const hour = new Date().getHours();
-  const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
-  const messagesHint = unread ? `${unread} new` : undefined;
+      if (!active) return;
+
+      const allLandmarks = (lmRes.data ?? []) as Landmark[];
+      const relevantLandmarks = view === 'teacher' || view === 'coach'
+        ? allLandmarks.filter(l => l.teacher_id === user.id || cohortIds.includes(l.cohort_id))
+        : allLandmarks;
+      setLandmarks(relevantLandmarks);
+
+      if (relevantLandmarks.length > 0) {
+        const { data: asgs } = await supabase
+          .from('sch_landmark_assignments')
+          .select('*')
+          .in('landmark_id', relevantLandmarks.map(l => l.id));
+        if (active) setLandmarkAsgs((asgs ?? []) as LandmarkAssignment[]);
+      } else {
+        setLandmarkAsgs([]);
+      }
+
+      setResources((resRes.data ?? []) as Resource[]);
+      setReminders(((notifRes.data ?? []) as { id: string; title: string; body: string | null }[]));
+
+      if (view === 'leader') {
+        const [{ count: sCount }, rolesRes] = await Promise.all([
+          supabase.from('sch_students').select('id', { count: 'exact', head: true }).eq('school_id', school.id),
+          supabase.from('sch_role_assignments').select('user_id, role').eq('school_id', school.id),
+        ]);
+        if (active) {
+          setStudentCount(sCount ?? 0);
+          const staffIds = new Set(
+            ((must(rolesRes) ?? []) as { user_id: string; role: string }[])
+              .filter(r => ['super_admin', 'admin', 'teacher', 'coach'].includes(r.role))
+              .map(r => r.user_id),
+          );
+          setStaffCount(staffIds.size);
+        }
+      } else if (view === 'teacher' || view === 'coach') {
+        if (cohortIds.length > 0) {
+          const { data: cs } = await supabase
+            .from('sch_cohort_students')
+            .select('student_id')
+            .in('cohort_id', cohortIds);
+          if (active) setStudentCount(new Set((cs ?? []).map(r => r.student_id)).size);
+        } else {
+          setStudentCount(0);
+        }
+      }
+    };
+
+    loadDashboard();
+    return () => { active = false; };
+  }, [school, user, view, myCohorts]);
+
+  if (!school) return null;
+
+  const todayIso = new Date().toISOString().slice(0, 10);
+  const in14DaysIso = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+
+  const upcomingDeadlines = landmarks.filter(
+    l => l.due_date && l.due_date >= todayIso && l.due_date <= in14DaysIso,
+  );
+  const weeklyGoals = landmarks.filter(l => l.horizon === 'week');
+  const outstandingLandmarks = landmarks.filter(l => {
+    if (!l.due_date || l.due_date >= todayIso) return false;
+    const asgs = landmarkAsgs.filter(a => a.landmark_id === l.id);
+    return asgs.length === 0 || asgs.some(a => a.status !== 'completed');
+  });
+
+  const firstName = (member?.first_name || member?.full_name || '').split(/\s+/)[0] || 'there';
+  const titleLabel = viewDisplayLabel(view, member?.member_title);
 
   return (
     <div className="sch-page">
-      <div className="sch-greeting">
-        <h1>{greeting}{firstName ? `, ${firstName}` : ''}</h1>
-        <p>{school?.name}{school?.motto ? ` · ${school.motto}` : ''}</p>
+      <div className="sch-page-head">
+        <div>
+          <h1 style={{ margin: 0 }}>Welcome, {firstName}</h1>
+          <p className="sch-muted" style={{ margin: '.25rem 0 0' }}>
+            {school.name} · <strong>{titleLabel}</strong>
+            {isClassRep ? ' · Class Representative' : ''}
+          </p>
+        </div>
       </div>
 
+      {/* Active Notifications / Automated Reminders Banner */}
+      {reminders.length > 0 && (
+        <section className="sch-card" style={{ borderLeft: '4px solid var(--sch-accent)', marginBottom: '1rem' }}>
+          <h2 className="sch-card-title" style={{ marginBottom: '.4rem' }}>
+            <Bell size={20} /> Active Reminders &amp; Notifications ({reminders.length})
+          </h2>
+          <ul className="sch-list">
+            {reminders.map(n => (
+              <li key={n.id} className="sch-list-row">
+                <span className="sch-list-main">
+                  <strong>{n.title}</strong>
+                  {n.body && <small>{n.body}</small>}
+                </span>
+                <Link to="/app/learning-zone" className="sch-btn sch-btn-ghost sch-btn-sm">View</Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* ==================== LEADER (SUPER ADMIN & ADMIN) ==================== */}
       {view === 'leader' && (
         <>
-          {isSuperAdmin && cohorts.length === 0 && (
-            <div className="sch-callout">
-              <Database size={28} />
-              <div>
-                <strong>Getting ready for a demo?</strong>
-                <p>Load sample classes, sports teams, 24 learners, course plans and marks. You’ll also be linked as a parent so you can show the Parent view.</p>
-              </div>
-              <button className="sch-btn sch-btn-primary" onClick={seedDemo} disabled={seeding}>{seeding ? 'Loading…' : 'Load demo data'}</button>
-            </div>
-          )}
-          {stats && (
-            <div className="sch-stats">
-              <div className="sch-stat"><strong>{stats.learners}</strong><span>Learners</span></div>
-              <div className="sch-stat"><strong>{stats.staff}</strong><span>Staff</span></div>
-              <div className="sch-stat"><strong>{cohorts.filter(c => c.kind === 'class').length}</strong><span>Classes</span></div>
-              <div className="sch-stat"><strong>{cohorts.filter(c => c.kind === 'team').length}</strong><span>Teams</span></div>
-            </div>
-          )}
-          <h2 className="sch-section-title">Quick access</h2>
+          <div className="sch-stats">
+            <div className="sch-stat"><strong>{studentCount}</strong><span>Students</span></div>
+            <div className="sch-stat"><strong>{staffCount}</strong><span>Staff &amp; Admins</span></div>
+            <div className="sch-stat"><strong>{cohorts.filter(c => c.kind === 'class').length}</strong><span>Classes</span></div>
+            <div className="sch-stat"><strong>{cohorts.filter(c => c.kind === 'team').length}</strong><span>Extra-Murals</span></div>
+          </div>
+
+          <h2 className="sch-section-title">Quick Access</h2>
           <Tiles tiles={[
-            { to: '/app/people?add=1', label: 'Create account', icon: UserPlus, hint: 'Staff or parent login' },
-            { to: '/app/cohorts', label: 'Classes & teams', icon: SchoolIcon },
-            { to: '/app/resources?notice=1', label: 'Post a notice', icon: Megaphone },
-            { to: '/app/reports', label: 'Report cards', icon: FileText },
-            { to: '/app/inbox', label: 'Messages', icon: MessageCircle, hint: messagesHint },
-            { to: '/app/insights', label: 'AI Insights', icon: Sparkles },
+            { to: '/app/people?add=1', label: 'User & Role Management', icon: UserPlus, hint: 'Admins, teachers, coaches' },
+            { to: '/app/cohorts', label: 'Classes & Extra-Murals', icon: SchoolIcon, hint: 'Assign teachers & schedules' },
+            { to: '/app/learning-zone', label: 'Learning Zone', icon: Target, hint: 'School syllabus landmarks' },
+            { to: '/app/resources', label: 'Resources', icon: FolderOpen, hint: 'Shared class materials' },
+            { to: '/app/inbox', label: 'Messages', icon: MessageCircle },
+            { to: '/app/settings', label: 'School Settings', icon: Settings, hint: 'Identity & organogram' },
           ]} />
         </>
       )}
 
+      {/* ==================== TEACHER & COACH ==================== */}
       {(view === 'teacher' || view === 'coach') && (
         <>
-          <h2 className="sch-section-title">Quick access</h2>
-          <Tiles tiles={[
-            { to: '/app/courses', label: view === 'teacher' ? 'Capture marks' : 'Record results', icon: ClipboardCheck },
-            { to: '/app/resources?add=1', label: 'Share a file', icon: FolderOpen },
-            { to: '/app/inbox', label: 'Messages', icon: MessageCircle, hint: messagesHint },
-            { to: '/app/live?add=1', label: 'Start a live class', icon: Video },
-            ...(view === 'teacher' ? [{ to: '/app/reports', label: 'Report cards', icon: FileText }] : []),
-            { to: '/app/insights', label: 'AI Insights', icon: Sparkles },
-          ]} />
-          <h2 className="sch-section-title">{view === 'teacher' ? 'My classes' : 'My teams'}</h2>
-          {myCohorts.length === 0 ? (
-            <Empty icon={view === 'teacher' ? <Users size={36} /> : <Trophy size={36} />}
-              title={`No ${view === 'teacher' ? 'classes' : 'teams'} assigned yet`}
-              text="Ask your school admin to assign you in People & Accounts." />
-          ) : (
-            <div className="sch-card-grid">
-              {myCohorts.map(c => (
-                <Link key={c.id} to={`/app/cohorts/${c.id}`} className="sch-card sch-cohort-card">
-                  {c.kind === 'class' ? <BookOpen size={26} /> : <Trophy size={26} />}
-                  <strong>{c.name}</strong>
-                  <small>{c.kind === 'class' ? c.grade : `${c.sport} · ${c.age_group} · ${c.gender}`}</small>
-                  <ChevronRight size={20} className="sch-card-chevron" />
-                </Link>
-              ))}
+          {/* Tailored Schools Dashboard Tiles */}
+          <div className="sch-stats">
+            <div className="sch-stat">
+              <strong>{studentCount}</strong>
+              <span><Users size={15} /> Number of Students</span>
             </div>
-          )}
+            <div className="sch-stat">
+              <strong>{upcomingDeadlines.length}</strong>
+              <span><Clock size={15} /> Upcoming Deadlines</span>
+            </div>
+            <div className="sch-stat">
+              <strong>{weeklyGoals.length}</strong>
+              <span><Target size={15} /> Weekly Goals</span>
+            </div>
+            <div className="sch-stat">
+              <strong>{outstandingLandmarks.length + reminders.length}</strong>
+              <span><AlertCircle size={15} /> Outstanding Items</span>
+            </div>
+          </div>
+
+          <h2 className="sch-section-title">Workspace</h2>
+          <Tiles tiles={[
+            { to: '/app/learning-zone', label: 'Learning Zone', icon: Target, hint: 'Syllabus, landmarks & results' },
+            ...(isTeacher ? [{ to: '/app/teachers-room', label: view === 'coach' ? 'Coach’s Room' : 'Teacher’s Room', icon: Sparkles, hint: 'Stage docs, Excel, OCR & AI' }] : []),
+            { to: '/app/resources', label: 'Resources', icon: FolderOpen, hint: 'Study materials & past papers' },
+            { to: '/app/cohorts', label: view === 'coach' ? 'My Extra-Murals' : 'My Classes & Class List', icon: Users, hint: 'Enroll students & Class Reps' },
+            { to: '/app/inbox', label: 'Messages', icon: MessageCircle, hint: 'Chat with Class Reps' },
+            { to: '/app/profile', label: 'My Profile', icon: User },
+          ]} />
+
+          <div className="sch-home-columns" style={{ marginTop: '1.25rem' }}>
+            <section className="sch-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.5rem' }}>
+                <h2 className="sch-card-title" style={{ margin: 0 }}>
+                  {view === 'coach' ? 'My Extra-Murals' : 'My Classes'} ({myCohorts.length})
+                </h2>
+                <Link to="/app/cohorts" className="sch-btn sch-btn-ghost sch-btn-sm">View all</Link>
+              </div>
+              {myCohorts.length === 0 ? (
+                <Empty
+                  icon={view === 'coach' ? <Trophy size={32} /> : <BookOpen size={32} />}
+                  title={`No ${view === 'coach' ? 'extra-murals' : 'classes'} assigned yet`}
+                  text="Your school administrator will assign your classes here."
+                />
+              ) : (
+                <ul className="sch-list">
+                  {myCohorts.map(c => (
+                    <li key={c.id}>
+                      <Link to={`/app/cohorts/${c.id}`} className="sch-list-row">
+                        <span className="sch-list-main">
+                          <strong>{c.name}</strong>
+                          <small>{[c.grade, c.subject || c.sport].filter(Boolean).join(' · ')}</small>
+                        </span>
+                        <span className="sch-muted" style={{ fontSize: '.85rem' }}>Class list &amp; Reps</span>
+                        <ChevronRight size={18} />
+                      </Link>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+
+            <section className="sch-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.5rem' }}>
+                <h2 className="sch-card-title" style={{ margin: 0 }}><Calendar size={20} /> Upcoming &amp; Weekly Syllabus</h2>
+                <Link to="/app/learning-zone" className="sch-btn sch-btn-ghost sch-btn-sm">Manage</Link>
+              </div>
+              {landmarks.length === 0 ? (
+                <p className="sch-muted">No syllabus landmarks scheduled yet. Set up weekly, term, or annual landmarks in the Learning Zone.</p>
+              ) : (
+                <ul className="sch-list">
+                  {landmarks.slice(0, 6).map(lm => (
+                    <li key={lm.id} className="sch-list-row">
+                      <span className="sch-list-main">
+                        <strong>{lm.title}</strong>
+                        <small>{lm.subject} · {lm.due_date ? `Due ${formatDate(lm.due_date)}` : lm.horizon}</small>
+                      </span>
+                      <Badge>{lm.horizon}</Badge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
         </>
       )}
 
+      {/* ==================== STUDENT & PARENT (UNIFIED VIEW) ==================== */}
       {view === 'parent' && (
         <>
-          <h2 className="sch-section-title">My children</h2>
-          {children.length === 0 ? (
-            <Empty icon={<Users size={36} />} title="No children linked yet" text="The school office will link your child to your account. Pull down to refresh later." />
-          ) : (
-            <div className="sch-card-grid">
-              {children.map(s => (
-                <div key={s.id} className="sch-card sch-child-card">
-                  <div className="sch-child-head">
-                    <span className="sch-avatar sch-avatar-lg">{s.first_name[0]}</span>
-                    <div><strong>{fullName(s)}</strong><small>{s.grade}</small></div>
-                  </div>
-                  <div className="sch-child-actions">
-                    <Link to={`/app/children/${s.id}`} className="sch-btn sch-btn-primary"><ClipboardCheck size={20} /> Results</Link>
-                    <Link to={`/app/children/${s.id}?tab=reports`} className="sch-btn sch-btn-ghost"><FileText size={20} /> Report cards</Link>
-                    <Link to={`/app/inbox?new=1&student=${s.id}`} className="sch-btn sch-btn-ghost"><MessageCircle size={20} /> Message teacher</Link>
-                  </div>
-                </div>
-              ))}
+          <div className="sch-stats">
+            <div className="sch-stat">
+              <strong>{upcomingDeadlines.length}</strong>
+              <span><Clock size={15} /> Coming Up</span>
             </div>
-          )}
-          <Tiles tiles={[
-            { to: '/app/inbox', label: 'Messages', icon: MessageCircle, hint: messagesHint },
-            { to: '/app/resources', label: 'Notices & homework', icon: Megaphone },
-            { to: '/app/live', label: 'Online classes', icon: Video },
-          ]} />
-        </>
-      )}
+            <div className="sch-stat">
+              <strong>{weeklyGoals.length}</strong>
+              <span><Target size={15} /> Weekly Goals</span>
+            </div>
+            <div className="sch-stat">
+              <strong>{landmarkAsgs.filter(a => a.released).length}</strong>
+              <span><CheckCircle2 size={15} /> Released Results</span>
+            </div>
+            <div className="sch-stat">
+              <strong>{resources.length}</strong>
+              <span><FolderOpen size={15} /> Class Resources</span>
+            </div>
+          </div>
 
-      {loading ? <Loading /> : (
-        <div className="sch-home-columns">
-          <section className="sch-card">
-            <h2 className="sch-card-title"><Megaphone size={22} /> Latest notices</h2>
-            <NoticeList notices={notices} />
-          </section>
-          <section className="sch-card">
-            <h2 className="sch-card-title"><CalendarClock size={22} /> Coming up</h2>
-            {live.length === 0 && upcoming.length === 0 && <p className="sch-muted">Nothing scheduled.</p>}
-            <ul className="sch-list">
-              {live.map(l => (
-                <li key={l.id}>
-                  <Link to={`/app/live/${l.id}`} className="sch-list-row">
-                    <Video size={22} className="sch-accent" />
-                    <span className="sch-list-main"><strong>{l.title}</strong><small>{formatDate(l.starts_at, true)}</small></span>
-                    {l.status === 'live' ? <Badge tone="low">Live now</Badge> : <Badge>Live class</Badge>}
-                  </Link>
-                </li>
-              ))}
-              {upcoming.map(a => (
-                <li key={a.id} className="sch-list-row">
-                  <ClipboardCheck size={22} className="sch-accent" />
-                  <span className="sch-list-main"><strong>{a.title}</strong><small>{a.course.subject} · {cohorts.find(c => c.id === a.course.cohort_id)?.name}</small></span>
-                  <small>{formatDate(a.due_date)}</small>
-                </li>
-              ))}
-            </ul>
-          </section>
-        </div>
+          {children.length > 0 && (
+            <section className="sch-card" style={{ marginBottom: '1rem' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '.5rem' }}>
+                <div>
+                  <strong>
+                    {member?.member_title === 'student' ? 'Enrolled Student:' : 'Linked Learner(s):'}{' '}
+                    {children.map(c => `${c.first_name} ${c.last_name}${c.grade ? ` (${c.grade})` : ''}`).join(', ')}
+                  </strong>
+                </div>
+                {isClassRep && <Badge tone="role"><Award size={14} /> Class Representative</Badge>}
+              </div>
+            </section>
+          )}
+
+          <Tiles tiles={[
+            { to: '/app/learning-zone', label: 'Learning Zone', icon: Target, hint: 'Syllabus & my results' },
+            { to: '/app/resources', label: 'Resources', icon: FolderOpen, hint: 'Class notes & past papers' },
+            { to: '/app/inbox', label: 'Messages', icon: MessageCircle, hint: isClassRep ? 'Message teacher / coach' : 'Class Rep messaging' },
+            { to: '/app/profile', label: 'My Profile', icon: User, hint: `Title: ${titleLabel}` },
+          ]} />
+
+          <div className="sch-home-columns" style={{ marginTop: '1.25rem' }}>
+            <section className="sch-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.5rem' }}>
+                <h2 className="sch-card-title" style={{ margin: 0 }}><Target size={20} /> Upcoming Syllabus Landmarks</h2>
+                <Link to="/app/learning-zone" className="sch-btn sch-btn-ghost sch-btn-sm">Open Learning Zone</Link>
+              </div>
+              {landmarks.length === 0 ? (
+                <p className="sch-muted">No syllabus items posted for your class yet.</p>
+              ) : (
+                <ul className="sch-list">
+                  {landmarks.slice(0, 5).map(lm => {
+                    const rel = landmarkAsgs.find(a => a.landmark_id === lm.id && a.released);
+                    return (
+                      <li key={lm.id} className="sch-list-row">
+                        <span className="sch-list-main">
+                          <strong>{lm.title}</strong>
+                          <small>{lm.subject}{lm.due_date ? ` · Due ${formatDate(lm.due_date)}` : ''}</small>
+                        </span>
+                        {rel ? <Badge tone="role">Result Ready</Badge> : <Badge>{lm.horizon}</Badge>}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </section>
+
+            <section className="sch-card">
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '.5rem' }}>
+                <h2 className="sch-card-title" style={{ margin: 0 }}><FolderOpen size={20} /> Latest Shared Resources</h2>
+                <Link to="/app/resources" className="sch-btn sch-btn-ghost sch-btn-sm">View all</Link>
+              </div>
+              {resources.length === 0 ? (
+                <p className="sch-muted">No study materials shared with your class yet.</p>
+              ) : (
+                <ul className="sch-list">
+                  {resources.slice(0, 5).map(r => (
+                    <li key={r.id} className="sch-list-row">
+                      <span className="sch-list-main">
+                        <strong>{r.title}</strong>
+                        <small>{r.category.replace('_', ' ')}</small>
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </section>
+          </div>
+        </>
       )}
     </div>
   );

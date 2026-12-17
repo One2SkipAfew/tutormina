@@ -1,13 +1,15 @@
 import { useState } from 'react';
+import type { CSSProperties } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Home, Users, School as SchoolIcon, BookOpen, FileText, FolderOpen, MessageCircle, Video, Sparkles,
-  Settings, Baby, MoreHorizontal, LogOut, ChevronDown, Check, Trophy, Plus,
+  Check, ChevronDown, FolderOpen, Home, LibraryBig, LogOut, MessageCircle, MoreHorizontal,
+  Plus, School as SchoolIcon, Settings, Sparkles, Target, Trophy, User, Users,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
+import NotificationBell from '../../components/shared/NotificationBell';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSchool } from '../context/SchoolContext';
-import { VIEW_LABELS, ROLE_LABELS, describeScope, initials } from '../lib/api';
+import { ROLE_LABELS, describeScope, initials, viewDisplayLabel } from '../lib/api';
 import type { ViewMode } from '../lib/types';
 import { Modal } from './ui';
 
@@ -15,87 +17,111 @@ interface NavItem { to: string; label: string; icon: LucideIcon }
 
 const NAV: Record<ViewMode, NavItem[]> = {
   leader: [
-    { to: '/app', label: 'Home', icon: Home },
-    { to: '/app/people', label: 'People & Accounts', icon: Users },
-    { to: '/app/cohorts', label: 'Classes & Teams', icon: SchoolIcon },
-    { to: '/app/courses', label: 'Courses & Marks', icon: BookOpen },
-    { to: '/app/reports', label: 'Report Cards', icon: FileText },
-    { to: '/app/resources', label: 'Notices & Files', icon: FolderOpen },
+    { to: '/app', label: 'Overview', icon: Home },
+    { to: '/app/people', label: 'User & Role Management', icon: Users },
+    { to: '/app/cohorts', label: 'Classes & Extra-Murals', icon: SchoolIcon },
+    { to: '/app/student-library', label: 'Student Library', icon: LibraryBig },
+    { to: '/app/learning-zone', label: 'Learning Zone', icon: Target },
+    { to: '/app/resources', label: 'Resources', icon: FolderOpen },
     { to: '/app/inbox', label: 'Messages', icon: MessageCircle },
-    { to: '/app/live', label: 'Live Classes', icon: Video },
-    { to: '/app/insights', label: 'AI Insights', icon: Sparkles },
     { to: '/app/settings', label: 'School Settings', icon: Settings },
+    { to: '/app/profile', label: 'My Profile', icon: User },
   ],
   teacher: [
-    { to: '/app', label: 'Home', icon: Home },
-    { to: '/app/courses', label: 'Lessons & Marks', icon: BookOpen },
-    { to: '/app/cohorts', label: 'My Classes', icon: SchoolIcon },
+    { to: '/app', label: 'Overview', icon: Home },
+    { to: '/app/profile', label: 'My Profile', icon: User },
     { to: '/app/inbox', label: 'Messages', icon: MessageCircle },
-    { to: '/app/reports', label: 'Report Cards', icon: FileText },
-    { to: '/app/resources', label: 'Notices & Files', icon: FolderOpen },
-    { to: '/app/live', label: 'Live Classes', icon: Video },
-    { to: '/app/insights', label: 'AI Insights', icon: Sparkles },
+    { to: '/app/resources', label: 'Resources', icon: FolderOpen },
+    { to: '/app/teachers-room', label: 'Teacher’s Room', icon: Sparkles },
+    { to: '/app/learning-zone', label: 'Learning Zone', icon: Target },
+    { to: '/app/cohorts', label: 'My Classes', icon: SchoolIcon },
+    { to: '/app/student-library', label: 'Student Library', icon: LibraryBig },
   ],
   coach: [
-    { to: '/app', label: 'Home', icon: Home },
-    { to: '/app/cohorts', label: 'My Teams', icon: Trophy },
-    { to: '/app/courses', label: 'Training & Results', icon: BookOpen },
+    { to: '/app', label: 'Overview', icon: Home },
+    { to: '/app/profile', label: 'My Profile', icon: User },
     { to: '/app/inbox', label: 'Messages', icon: MessageCircle },
-    { to: '/app/resources', label: 'Notices & Files', icon: FolderOpen },
-    { to: '/app/live', label: 'Live Sessions', icon: Video },
-    { to: '/app/insights', label: 'AI Insights', icon: Sparkles },
+    { to: '/app/resources', label: 'Resources', icon: FolderOpen },
+    { to: '/app/teachers-room', label: 'Coach’s Room', icon: Sparkles },
+    { to: '/app/learning-zone', label: 'Learning Zone', icon: Target },
+    { to: '/app/cohorts', label: 'My Extra-Murals', icon: Trophy },
+    { to: '/app/student-library', label: 'Student Library', icon: LibraryBig },
   ],
   parent: [
-    { to: '/app', label: 'Home', icon: Home },
-    { to: '/app/children', label: 'My Children', icon: Baby },
+    { to: '/app', label: 'Overview', icon: Home },
+    { to: '/app/profile', label: 'My Profile', icon: User },
     { to: '/app/inbox', label: 'Messages', icon: MessageCircle },
-    { to: '/app/resources', label: 'Notices', icon: FolderOpen },
-    { to: '/app/live', label: 'Online Classes', icon: Video },
+    { to: '/app/resources', label: 'Resources', icon: FolderOpen },
+    { to: '/app/learning-zone', label: 'Learning Zone', icon: Target },
   ],
 };
 
-// One-word labels for the phone bottom bar.
 const SHORT: Record<string, string> = {
-  'People & Accounts': 'People', 'Classes & Teams': 'Classes', 'Courses & Marks': 'Marks', 'Report Cards': 'Reports',
-  'Notices & Files': 'Notices', 'Live Classes': 'Live', 'AI Insights': 'Insights', 'School Settings': 'Settings',
-  'Lessons & Marks': 'Marks', 'My Classes': 'Classes', 'My Teams': 'Teams', 'Training & Results': 'Training',
-  'Live Sessions': 'Live', 'My Children': 'Children', 'Online Classes': 'Classes',
+  'User & Role Management': 'Users',
+  'Classes & Extra-Murals': 'Classes',
+  'Teacher’s Room': 'Room',
+  'Coach’s Room': 'Room',
+  'Learning Zone': 'Syllabus',
+  'School Settings': 'Settings',
+  'My Profile': 'Profile',
+  'My Classes': 'Classes',
+  'My Extra-Murals': 'Teams',
 };
 
 export default function SchoolLayout() {
   const { signOut } = useAuth();
-  const { school, member, view, views, setView, assignments, cohorts, schools, switchSchool, isSuperAdmin } = useSchool();
+  const {
+    school, member, view, views, setView, assignments, cohorts, schools,
+    switchSchool, isSuperAdmin, isClassRep,
+  } = useSchool();
   const [roleOpen, setRoleOpen] = useState(false);
   const [moreOpen, setMoreOpen] = useState(false);
   const navigate = useNavigate();
   const location = useLocation();
 
   const items = NAV[view];
-  // Phones get a bottom bar of up to 5 big buttons; anything beyond 4 moves into "More".
   const bottom = items.length <= 5 ? items : items.slice(0, 4);
   const overflow = items.length <= 5 ? [] : items.slice(4);
   const overflowActive = overflow.some(i => location.pathname.startsWith(i.to) && i.to !== '/app');
 
   const doSignOut = async () => { await signOut(); navigate('/'); };
 
+  const customStyle: CSSProperties = {};
+  if (school?.font_family) {
+    customStyle.fontFamily = `'${school.font_family}', system-ui, -apple-system, sans-serif`;
+  }
+  if (school?.primary_color_rgb && /^\s*\d+\s*,\s*\d+\s*,\s*\d+\s*$/.test(school.primary_color_rgb)) {
+    (customStyle as Record<string, string>)['--sch-accent'] = `rgb(${school.primary_color_rgb})`;
+  }
+
+  const activeViewLabel = viewDisplayLabel(view, member?.member_title);
+
   return (
-    <div className={`sch-shell sch-view-${view}`}>
+    <div className={`sch-shell sch-view-${view}`} style={customStyle}>
       <header className="sch-topbar">
         <div className="sch-topbar-brand">
-          <img src="/logo.png?v=2" alt="" />
+          <img src={school?.logo_url || '/logo.png'} alt="" style={{ borderRadius: '8px', objectFit: 'cover' }} />
           <div>
-            <strong>{school?.name}</strong>
+            <strong>{school?.trading_name || school?.name}</strong>
             <span>TutorMina Schools</span>
           </div>
         </div>
-        <button className="sch-role-switch" onClick={() => setRoleOpen(true)} aria-label="Change role view">
-          <span className="sch-avatar">{initials(member?.full_name ?? '')}</span>
-          <span className="sch-role-switch-text">
-            <small>Viewing as</small>
-            <strong>{VIEW_LABELS[view]}</strong>
-          </span>
-          <ChevronDown size={18} />
-        </button>
+
+        <div style={{ display: 'flex', alignItems: 'center', gap: '.65rem' }}>
+          <NotificationBell />
+          <button className="sch-role-switch" onClick={() => setRoleOpen(true)} aria-label="Change role view">
+            <span className="sch-avatar">
+              {member?.avatar_url
+                ? <img src={member.avatar_url} alt="" style={{ width: '100%', height: '100%', borderRadius: '50%', objectFit: 'cover' }} />
+                : initials(member?.full_name ?? '')}
+            </span>
+            <span className="sch-role-switch-text">
+              <small>{isClassRep && view === 'parent' ? 'Class Rep' : 'Viewing as'}</small>
+              <strong>{activeViewLabel}</strong>
+            </span>
+            <ChevronDown size={18} />
+          </button>
+        </div>
       </header>
 
       <div className="sch-body">
@@ -140,20 +166,29 @@ export default function SchoolLayout() {
       )}
 
       {roleOpen && (
-        <Modal title="Your roles" onClose={() => setRoleOpen(false)}>
+        <Modal title="Account & Role View" onClose={() => setRoleOpen(false)}>
           <p className="sch-muted">
             Signed in as <strong>{member?.full_name || (member?.username ? `@${member.username}` : member?.email)}</strong>
-            {member?.username && member?.full_name ? ` (@${member.username})` : ''}. Choose which view you want to use.
+            {member?.username && member?.full_name ? ` (@${member.username})` : ''}.
           </p>
           <div className="sch-role-list">
             {views.map(v => (
-              <button key={v} className={`sch-role-option ${v === view ? 'active' : ''}`}
-                onClick={() => { setView(v); setRoleOpen(false); navigate('/app'); }}>
+              <button
+                key={v}
+                className={`sch-role-option ${v === view ? 'active' : ''}`}
+                onClick={() => { setView(v); setRoleOpen(false); navigate('/app'); }}
+              >
                 <span>
-                  <strong>{VIEW_LABELS[v]}</strong>
+                  <strong>{viewDisplayLabel(v, member?.member_title)}</strong>
                   <small>
                     {assignments
-                      .filter(a => (v === 'leader' ? a.role === 'admin' || a.role === 'super_admin' : a.role === v))
+                      .filter(a => (
+                        v === 'leader'
+                          ? a.role === 'admin' || a.role === 'super_admin'
+                          : v === 'parent'
+                            ? a.role === 'parent' || a.role === 'student' || a.role === 'class_rep'
+                            : a.role === v
+                      ))
                       .map(a => `${ROLE_LABELS[a.role]} — ${describeScope(a, cohorts)}`)
                       .join('; ')}
                   </small>
@@ -162,14 +197,18 @@ export default function SchoolLayout() {
               </button>
             ))}
           </div>
+
           {(schools.length > 1 || isSuperAdmin) && (
             <>
               <h3 className="sch-subhead">{schools.length > 1 ? 'Your schools' : 'Schools'}</h3>
               {schools.length > 1 && (
                 <div className="sch-role-list">
                   {schools.map(s => (
-                    <button key={s.id} className={`sch-role-option ${s.id === school?.id ? 'active' : ''}`}
-                      onClick={() => { switchSchool(s.id); setRoleOpen(false); navigate('/app'); }}>
+                    <button
+                      key={s.id}
+                      className={`sch-role-option ${s.id === school?.id ? 'active' : ''}`}
+                      onClick={() => { switchSchool(s.id); setRoleOpen(false); navigate('/app'); }}
+                    >
                       <strong>{s.name}</strong>{s.id === school?.id && <Check size={22} />}
                     </button>
                   ))}
