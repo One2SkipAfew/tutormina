@@ -1,5 +1,6 @@
 import { supabase } from '../../lib/supabaseClient';
 import { AI_API_BASE, getAuthHeaders } from '../../lib/aiApi';
+import { withSessionHold } from '../../lib/sessionKeepAlive';
 import type { Cohort, Member, RoleAssignment, SchRole, Student, ViewMode } from './types';
 
 export { supabase };
@@ -294,13 +295,15 @@ export function joinLiveClass(liveClassId: string) {
 }
 
 export async function generateInsights(text: string) {
-  const res = await fetch(`${AI_API_BASE}/generate-insights`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
-    body: JSON.stringify({ text }),
+  return withSessionHold('schools:generate-insights', async () => {
+    const res = await fetch(`${AI_API_BASE}/generate-insights`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
+      body: JSON.stringify({ text }),
+    });
+    if (!res.ok) throw new Error('The AI service is busy. Please try again in a minute.');
+    return res.json() as Promise<{ summary: string; insights: string[]; key_topics: string[] }>;
   });
-  if (!res.ok) throw new Error('The AI service is busy. Please try again in a minute.');
-  return res.json() as Promise<{ summary: string; insights: string[]; key_topics: string[] }>;
 }
 
 export function formatDate(value: string | null | undefined, withTime = false): string {

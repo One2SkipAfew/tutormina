@@ -11,6 +11,7 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react';
 import { getAuthenticatedWsUrl } from './aiApi';
+import { holdSession } from './sessionKeepAlive';
 
 export interface TranscriptEntry {
   id: string;
@@ -93,6 +94,14 @@ export function useRealtimeTranscript(): UseRealtimeTranscriptReturn {
   useEffect(() => {
     isPausedRef.current = isPaused;
   }, [isPaused]);
+
+  // Suspend automatic inactivity logout whenever real-time livestream / transcription is active.
+  const streamActive =
+    isListening || isPaused || connectionStatus === 'connecting' || connectionStatus === 'connected';
+  useEffect(() => {
+    if (!streamActive) return;
+    return holdSession('realtime-livestream-transcript');
+  }, [streamActive]);
 
   const cleanupAudio = useCallback(() => {
     if (processorRef.current) {

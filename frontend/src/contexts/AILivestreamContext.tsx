@@ -56,6 +56,15 @@ export function AILivestreamProvider({ children }: { children: ReactNode }) {
   const [isSaving, setIsSaving] = useState(false);
   const [saved, setSaved] = useState(false);
 
+  // Hold the session whenever background livestream AI tasks (live notes, post-session summary,
+  // fact-checking, or saving) are running — even after the user navigates to another dashboard page.
+  const livestreamAiBusy =
+    isGeneratingNotes || isGeneratingSummary || isSaving || factChecker.isChecking;
+  useEffect(() => {
+    if (!livestreamAiBusy) return;
+    return holdSession('livestream-ai-background');
+  }, [livestreamAiBusy]);
+
   const generateNotes = useCallback(async () => {
     const fullTranscript = transcript.getFullTranscript();
     if (!fullTranscript.trim() || fullTranscript.split(/\s+/).length < 20) return;

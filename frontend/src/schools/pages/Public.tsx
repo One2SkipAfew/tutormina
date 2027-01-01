@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
 import { BookOpen, FileText, MessageCircle, ShieldCheck, Smartphone, Sparkles, Users, Video, MailCheck } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import IdleLogoutNotice from '../../components/shared/IdleLogoutNotice';
 import { useSchool } from '../context/SchoolContext';
 import { loginWithIdentifier, supabase } from '../lib/api';
 import { schoolsUrl } from '../lib/host';
@@ -103,6 +104,7 @@ export function SignIn() {
     <PublicShell>
       <form className="sch-card sch-auth" onSubmit={submit}>
         <h1>Sign in</h1>
+        <IdleLogoutNotice />
         <p className="sch-muted">Enter the username (or email) and password your school gave you.</p>
         <Field label="Username or email">
           <input

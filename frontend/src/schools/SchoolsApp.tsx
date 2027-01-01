@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { School as SchoolIcon, RefreshCw, LogOut } from 'lucide-react';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
+import InactivityLogout from '../components/shared/InactivityLogout';
 import { SchoolProvider, useSchool } from './context/SchoolContext';
 import { Loading, ToastProvider } from './components/ui';
 import SchoolLayout from './components/SchoolLayout';
@@ -73,6 +74,7 @@ export default function SchoolsApp({ basename }: { basename: string }) {
       <SchoolProvider>
         <ToastProvider>
           <BrowserRouter basename={basename || undefined}>
+            <InactivityLogout loginPath="/signin" />
             <Routes>
               <Route path="/" element={<Landing />} />
               <Route path="/signin" element={<SignIn />} />

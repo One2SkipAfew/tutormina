@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient';
 import { processAudio, factCheck } from './aiApi';
+import { withSessionHold } from './sessionKeepAlive';
 import type {
   SessionRecording,
   SessionRecordingClaim,
@@ -46,35 +47,37 @@ export async function uploadRecording(
   userId: string,
   options: UploadRecordingOptions = {}
 ): Promise<SessionRecording> {
-  const isVideo = file.type.startsWith('video/');
-  const fileExt = file.name.split('.').pop() || (isVideo ? 'webm' : 'mp3');
-  const filePath = `${userId}/${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
+  return withSessionHold('upload-session-recording', async () => {
+    const isVideo = file.type.startsWith('video/');
+    const fileExt = file.name.split('.').pop() || (isVideo ? 'webm' : 'mp3');
+    const filePath = `${userId}/${Date.now()}-${Math.random().toString(36).substring(2)}.${fileExt}`;
 
-  const [, durationSeconds] = await Promise.all([
-    supabase.storage.from('session-recordings').upload(filePath, file, { cacheControl: '3600', upsert: false })
-      .then(({ error }) => { if (error) throw error; }),
-    getMediaDuration(file, isVideo),
-  ]);
+    const [, durationSeconds] = await Promise.all([
+      supabase.storage.from('session-recordings').upload(filePath, file, { cacheControl: '3600', upsert: false })
+        .then(({ error }) => { if (error) throw error; }),
+      getMediaDuration(file, isVideo),
+    ]);
 
-  const { data, error } = await supabase
-    .from('session_recordings')
-    .insert({
-      owner_id: userId,
-      booking_id: options.bookingId ?? null,
-      title: options.title || file.name,
-      capture_method: options.captureMethod ?? 'upload',
-      platform: options.platform ?? null,
-      video_path: isVideo ? filePath : null,
-      audio_path: isVideo ? null : filePath,
-      consent_confirmed: options.consentConfirmed ?? false,
-      status: 'pending',
-      duration_seconds: durationSeconds,
-    })
-    .select()
-    .single();
+    const { data, error } = await supabase
+      .from('session_recordings')
+      .insert({
+        owner_id: userId,
+        booking_id: options.bookingId ?? null,
+        title: options.title || file.name,
+        capture_method: options.captureMethod ?? 'upload',
+        platform: options.platform ?? null,
+        video_path: isVideo ? filePath : null,
+        audio_path: isVideo ? null : filePath,
+        consent_confirmed: options.consentConfirmed ?? false,
+        status: 'pending',
+        duration_seconds: durationSeconds,
+      })
+      .select()
+      .single();
 
-  if (error) throw error;
-  return data as SessionRecording;
+    if (error) throw error;
+    return data as SessionRecording;
+  });
 }
 
 export async function listRecordings(userId: string): Promise<SessionRecording[]> {
@@ -123,57 +126,59 @@ async function downloadRecordingFile(recording: SessionRecording): Promise<File>
  * in AILivestreamContext.tsx.
  */
 export async function processRecording(recordingId: string): Promise<SessionRecording> {
-  const recording = await getRecording(recordingId);
+  return withSessionHold('process-session-recording', async () => {
+    const recording = await getRecording(recordingId);
 
-  await supabase.from('session_recordings').update({ status: 'processing' }).eq('id', recordingId);
+    await supabase.from('session_recordings').update({ status: 'processing' }).eq('id', recordingId);
 
-  try {
-    const file = await downloadRecordingFile(recording);
-    const { transcript } = await processAudio(file);
+    try {
+      const file = await downloadRecordingFile(recording);
+      const { transcript } = await processAudio(file);
 
-    const { data: updated, error: updateError } = await supabase
-      .from('session_recordings')
-      .update({
-        transcript_text: transcript,
-        status: 'ready',
-        completed_at: new Date().toISOString(),
-      })
-      .eq('id', recordingId)
-      .select()
-      .single();
+      const { data: updated, error: updateError } = await supabase
+        .from('session_recordings')
+        .update({
+          transcript_text: transcript,
+          status: 'ready',
+          completed_at: new Date().toISOString(),
+        })
+        .eq('id', recordingId)
+        .select()
+        .single();
 
-    if (updateError) throw updateError;
+      if (updateError) throw updateError;
 
-    if (transcript?.trim()) {
-      try {
-        const factCheckResponse = await factCheck(transcript);
-        const claims = factCheckResponse.results ?? [];
-        if (claims.length > 0) {
-          await supabase.from('session_recording_claims').insert(
-            claims.map((claim) => ({
-              session_recording_id: recordingId,
-              claim_text: claim.claim,
-              speaker: claim.speaker || null,
-              category: claim.category || null,
-              verdict: claim.verdict,
-              confidence_score: claim.confidence,
-              explanation: claim.explanation || null,
-              key_evidence: claim.key_evidence || null,
-              source_urls: (claim.sources ?? []).map((s) => s.url).filter(Boolean),
-              used_web_search: claim.used_web_search,
-            }))
-          );
+      if (transcript?.trim()) {
+        try {
+          const factCheckResponse = await factCheck(transcript);
+          const claims = factCheckResponse.results ?? [];
+          if (claims.length > 0) {
+            await supabase.from('session_recording_claims').insert(
+              claims.map((claim) => ({
+                session_recording_id: recordingId,
+                claim_text: claim.claim,
+                speaker: claim.speaker || null,
+                category: claim.category || null,
+                verdict: claim.verdict,
+                confidence_score: claim.confidence,
+                explanation: claim.explanation || null,
+                key_evidence: claim.key_evidence || null,
+                source_urls: (claim.sources ?? []).map((s) => s.url).filter(Boolean),
+                used_web_search: claim.used_web_search,
+              }))
+            );
+          }
+        } catch (factCheckErr) {
+          console.warn('Fact-check failed for recording, continuing without it:', factCheckErr);
         }
-      } catch (factCheckErr) {
-        console.warn('Fact-check failed for recording, continuing without it:', factCheckErr);
       }
-    }
 
-    return updated as SessionRecording;
-  } catch (err) {
-    await supabase.from('session_recordings').update({ status: 'failed' }).eq('id', recordingId);
-    throw err;
-  }
+      return updated as SessionRecording;
+    } catch (err) {
+      await supabase.from('session_recordings').update({ status: 'failed' }).eq('id', recordingId);
+      throw err;
+    }
+  });
 }
 
 /** Detect which supported platform a meeting/tab URL belongs to, if any. */

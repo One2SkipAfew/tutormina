@@ -6,6 +6,7 @@
  */
 
 import { supabase } from './supabaseClient';
+import { withSessionHold } from './sessionKeepAlive';
 
 const getAiApiBaseUrl = (): string => {
   // Explicit env var takes precedence
@@ -145,27 +146,29 @@ async function fetchWithTimeout(url: string, options?: RequestInit): Promise<Res
 }
 
 async function aiApiFetch<T>(path: string, options?: RequestInit): Promise<T> {
-  const url = `${AI_API_BASE}${path}`;
-  // Merge rather than replace: callers pass their own Content-Type (never for FormData, where the
-  // browser must set the multipart boundary itself).
-  const headers = new Headers(options?.headers);
-  for (const [name, value] of Object.entries(await getAuthHeaders())) headers.set(name, value);
-  options = { ...options, headers };
+  return withSessionHold(`ai:${path}`, async () => {
+    const url = `${AI_API_BASE}${path}`;
+    // Merge rather than replace: callers pass their own Content-Type (never for FormData, where the
+    // browser must set the multipart boundary itself).
+    const headers = new Headers(options?.headers);
+    for (const [name, value] of Object.entries(await getAuthHeaders())) headers.set(name, value);
+    const reqOptions: RequestInit = { ...options, headers };
 
-  let response: Response;
-  try {
-    response = await fetchWithTimeout(url, options);
-  } catch {
-    // Likely a cold-start timeout/network hiccup — retry once before giving up.
-    response = await fetchWithTimeout(url, options);
-  }
+    let response: Response;
+    try {
+      response = await fetchWithTimeout(url, reqOptions);
+    } catch {
+      // Likely a cold-start timeout/network hiccup — retry once before giving up.
+      response = await fetchWithTimeout(url, reqOptions);
+    }
 
-  if (!response.ok) {
-    const errorBody = await response.text().catch(() => 'Unknown error');
-    throw new Error(`AI API error (${response.status}): ${errorBody}`);
-  }
+    if (!response.ok) {
+      const errorBody = await response.text().catch(() => 'Unknown error');
+      throw new Error(`AI API error (${response.status}): ${errorBody}`);
+    }
 
-  return response.json();
+    return response.json();
+  });
 }
 
 // ---- API Functions ----
@@ -248,15 +251,17 @@ export async function speechToText(file: File): Promise<SpeechToTextResponse> {
 
 /** Convert text to speech — returns audio blob URL. */
 export async function textToSpeech(text: string, voice?: string): Promise<string> {
-  const url = `${AI_API_BASE}/text-to-speech`;
-  const response = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
-    body: JSON.stringify({ text, voice }),
+  return withSessionHold('ai:/text-to-speech', async () => {
+    const url = `${AI_API_BASE}/text-to-speech`;
+    const response = await fetchWithTimeout(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', ...(await getAuthHeaders()) },
+      body: JSON.stringify({ text, voice }),
+    });
+    if (!response.ok) throw new Error('Text-to-speech failed');
+    const blob = await response.blob();
+    return URL.createObjectURL(blob);
   });
-  if (!response.ok) throw new Error('Text-to-speech failed');
-  const blob = await response.blob();
-  return URL.createObjectURL(blob);
 }
 
 /** Process audio file — transcribe + summarise. */

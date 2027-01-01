@@ -30,9 +30,27 @@ function getDevTabStorageKey(): string | undefined {
   return `sb-dev-tab-${tabId}-auth-token`;
 }
 
+const authStorage = import.meta.env.DEV ? window.sessionStorage : window.localStorage;
+const authStorageKey = getDevTabStorageKey();
+
 export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
-  auth: {
-    storage: import.meta.env.DEV ? window.sessionStorage : window.localStorage,
-    storageKey: getDevTabStorageKey(),
-  },
+  auth: { storage: authStorage, storageKey: authStorageKey },
 });
+
+/**
+ * Removes the stored session without contacting Supabase, for when signOut() can't finish (offline).
+ * Returns true if there was one. Reload afterwards: the client still holds the session in memory.
+ *
+ * Passing `storageKey: undefined` in production overrides Supabase's default key, so sessions are
+ * saved under the literal key "undefined". Changing that would sign every user out, so match it here.
+ */
+export function clearStoredSession(): boolean {
+  const key = String(authStorageKey);
+  try {
+    if (authStorage.getItem(key) === null) return false;
+    authStorage.removeItem(key);
+    return true;
+  } catch {
+    return false; // Storage blocked: nothing stored to clear.
+  }
+}
