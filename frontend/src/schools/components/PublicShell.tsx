@@ -2,6 +2,7 @@ import { useState } from 'react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { CheckCircle2, Menu, X } from 'lucide-react';
+import SiteFooter from '../../components/shared/SiteFooter';
 import '../public.css';
 
 const SECTIONS = [
@@ -42,25 +43,7 @@ export function PublicShell({ children, sections = false }: { children: ReactNod
         </div>
       </header>
       <main>{children}</main>
-      <footer className="lp-footer">
-        <div className="lp-wrap lp-footer-grid">
-          <div>
-            <div className="lp-footer-brand"><span className="lp-tile"><img src="/schools-logo.png" alt="" /></span> TutorMina Schools</div>
-            <p>School administration, coursework and academic growth for South African primary and high schools.</p>
-          </div>
-          <div>
-            <h4>Get started</h4>
-            <Link to="/register">Register your school</Link>
-            <Link to="/signin">Admin &amp; staff sign-in</Link>
-            <Link to="/signin">Learner &amp; parent sign-in</Link>
-          </div>
-          <div>
-            <h4>TutorMina</h4>
-            <a href="https://tutormina.africa">Tutors &amp; coaches at tutormina.africa</a>
-          </div>
-        </div>
-        <div className="lp-wrap lp-footer-base">© {new Date().getFullYear()} TutorMina Schools · a TutorMina product</div>
-      </footer>
+      <SiteFooter product="schools" />
     </div>
   );
 }

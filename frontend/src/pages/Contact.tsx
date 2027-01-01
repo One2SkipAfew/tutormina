@@ -1,8 +1,12 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { useModal, useToast } from '../contexts/NotificationContext';
 import { AI_API_BASE } from '../lib/aiApi';
+import { ContactEmail } from '../components/legal/LegalPage';
+import type { Product } from '../lib/company';
 
-export default function Contact() {
+export default function Contact({ product = 'tutormina' }: { product?: Product }) {
+  const navigate = useNavigate();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [subject, setSubject] = useState('');
@@ -25,7 +29,8 @@ export default function Contact() {
         headers: {
           'Content-Type': 'application/json',
         },
-        body: JSON.stringify({ name, email, subject, message }),
+        // Both sites share one inbox, so mark which one the message came from.
+        body: JSON.stringify({ name, email, subject: product === 'schools' ? `[Schools] ${subject}` : subject, message }),
       });
 
       if (!response.ok) {
@@ -36,7 +41,7 @@ export default function Contact() {
         type: 'success',
         title: 'Message Sent',
         message: 'Thank you for reaching out! We have received your message and will get back to you shortly.',
-        buttons: [{ label: 'Return Home', variant: 'primary', onClick: () => { window.location.href = '/'; } }],
+        buttons: [{ label: 'Return Home', variant: 'primary', onClick: () => { navigate('/'); } }],
       });
 
       // Clear the form
@@ -62,6 +67,7 @@ export default function Contact() {
         <div style={{ textAlign: 'center', marginBottom: '2rem' }}>
           <h1 style={{ color: 'var(--color-olive-dark)', fontSize: '2.5rem', marginBottom: '0.5rem' }}>Contact Us</h1>
           <p style={{ color: 'var(--color-text-muted)' }}>We'd love to hear from you. Fill out the form below and our team will get back to you.</p>
+          <p style={{ color: 'var(--color-text-muted)', marginTop: '0.5rem' }}>You can also email us at <ContactEmail />.</p>
         </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem' }}>

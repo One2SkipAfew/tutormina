@@ -299,6 +299,27 @@ main {
   gap: 1rem;
 }
 
+.site-footer-brand { display: flex; align-items: center; gap: 0.6rem; font-family: var(--font-display); font-weight: 700; font-size: 1.1rem; color: var(--on-sidebar); }
+.site-footer-brand img { width: 32px; height: 32px; border-radius: 6px; background: #FFFFFF; padding: 2px; object-fit: contain; }
+.site-footer-copy { font-size: 0.82rem; margin: 0; color: var(--on-sidebar-muted); }
+.site-footer-copy a { color: var(--on-sidebar); text-decoration: underline; }
+
+/* ============================================
+   Terms and Privacy pages
+   ============================================ */
+.legal-page { padding: 4rem 1rem; display: flex; justify-content: center; }
+.legal-card { max-width: 800px; width: 100%; color: var(--color-text-main); line-height: 1.65; overflow-wrap: anywhere; }
+.legal-card h1 { color: var(--color-olive-dark); font-size: clamp(1.8rem, 5vw, 2.5rem); margin: 0 0 0.5rem; }
+.legal-card h2 { color: var(--color-olive-dark); font-size: 1.35rem; margin: 2rem 0 0.6rem; }
+.legal-card p { margin: 0 0 0.75rem; }
+.legal-card ul { margin: 0 0 0.75rem; padding-left: 1.4rem; list-style: disc; }
+.legal-card li { margin-bottom: 0.35rem; }
+.legal-card a { color: var(--color-primary); text-decoration: underline; }
+.legal-card .legal-updated { color: var(--color-text-muted); font-size: 0.9rem; margin-bottom: 1.5rem; }
+.legal-notice { border: 2px solid var(--color-secondary); background: var(--color-secondary-light); border-radius: 12px; padding: 1.1rem 1.25rem; margin: 0 0 1rem; }
+.legal-notice h2 { margin-top: 0; }
+.legal-notice > :last-child { margin-bottom: 0; }
+
 /* ============================================
    Notification System — Modals
    ============================================ */

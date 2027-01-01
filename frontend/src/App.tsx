@@ -10,6 +10,7 @@ import ResetPassword from './pages/ResetPassword';
 import Contact from './pages/Contact';
 import Terms from './pages/Terms';
 import Privacy from './pages/Privacy';
+import SiteFooter from './components/shared/SiteFooter';
 import ProtectedRoute from './components/shared/ProtectedRoute';
 import InactivityLogout from './components/shared/InactivityLogout';
 import Directory from './pages/Directory';
@@ -101,22 +102,7 @@ function PublicLayout({ children }: { children: React.ReactNode }) {
     <div className="page-wrapper">
       <PublicNav />
       <main>{children}</main>
-      <footer className="site-footer">
-        <div className="container site-footer-inner">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem' }}>
-            <img src="/logo.png?v=2" alt="TutorMina Logo" style={{ width: '32px', height: '32px', borderRadius: '6px', background: '#FFFFFF', padding: '2px', objectFit: 'contain' }} />
-            <span style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: '1.1rem', color: 'var(--on-sidebar)' }}>TutorMina</span>
-          </div>
-          <div className="footer-links">
-            <a href="/terms">Terms &amp; Conditions</a>
-            <a href="/privacy">Privacy Policy</a>
-            <a href="/contact">Contact Us</a>
-          </div>
-          <p style={{ fontSize: '0.82rem', margin: 0, color: 'var(--on-sidebar-muted)' }}>
-            &copy; {new Date().getFullYear()} <a href="https://fromb2c.africa" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--on-sidebar)', textDecoration: 'underline' }}>From B 2 C</a>. All rights reserved.
-          </p>
-        </div>
-      </footer>
+      <SiteFooter product="tutormina" />
     </div>
   );
 }

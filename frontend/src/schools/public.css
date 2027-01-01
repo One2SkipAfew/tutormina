@@ -186,14 +186,12 @@ html { scroll-behavior: smooth; }
 .sch-public.sch-site .lp-cta { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 1.5rem; border-radius: 26px; padding: clamp(1.75rem, 4.5vw, 3.5rem); color: #fff; background: radial-gradient(600px 300px at 90% 0%, rgba(224,144,58,.45), transparent 70%), var(--lp-navy); }
 .sch-public.sch-site .lp-cta h2 { color: #fff; }
 .sch-public.sch-site .lp-cta p { margin: 0; color: #c7d2e6; }
-.sch-public.sch-site .lp-footer { background: var(--lp-ink); color: #b7c2d6; padding-top: 3rem; font-size: .93rem; }
-.sch-public.sch-site .lp-footer-grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 2rem; padding-bottom: 2rem; }
-.sch-public.sch-site .lp-footer a { display: block; text-decoration: none; margin-bottom: .45rem; }
-.sch-public.sch-site .lp-footer a:hover { color: #fff; }
-.sch-public.sch-site .lp-footer h4 { color: #fff; margin: 0 0 .75rem; font-size: .95rem; }
-.sch-public.sch-site .lp-footer p { max-width: 24rem; }
-.sch-public.sch-site .lp-footer-brand { display: flex; align-items: center; gap: .75rem; color: #fff; font-weight: 700; font-size: 1.1rem; }
-.sch-public.sch-site .lp-footer-base { border-top: 1px solid rgba(255,255,255,.1); padding-block: 1.1rem; font-size: .82rem; }
+
+/* Shared site footer, legal and contact pages, in the Schools colours */
+.sch-public.sch-site { --color-olive-dark: var(--lp-navy); --color-primary: var(--lp-navy-2); --color-background: #fff; --color-text-main: var(--lp-ink); --color-text-muted: var(--lp-muted); --color-outline-variant: var(--lp-line); }
+.sch-public.sch-site .site-footer { --sidebar-bg: var(--lp-ink); --on-sidebar: #fff; --on-sidebar-muted: #b7c2d6; }
+.sch-public.sch-site .footer-links a { color: var(--on-sidebar-muted); }
+.sch-public.sch-site .footer-links a:hover { color: var(--on-sidebar); }
 
 /* Sign-in / registration */
 .sch-public.sch-site .lp-auth { display: grid; grid-template-columns: minmax(300px, .8fr) minmax(0, 1.2fr); min-height: calc(100vh - 75px); }
@@ -221,7 +219,6 @@ html { scroll-behavior: smooth; }
 @media (max-width: 900px) {
   .sch-public.sch-site .lp-hero-grid, .sch-public.sch-site .lp-role, .sch-public.sch-site .lp-brand-demo, .sch-public.sch-site .lp-split, .sch-public.sch-site .lp-faq { grid-template-columns: minmax(0, 1fr); }
   .sch-public.sch-site .lp-faq .lp-section-head { text-align: center; margin-inline: auto; }
-  .sch-public.sch-site .lp-footer-grid { grid-template-columns: 1fr; }
   .sch-public.sch-site .lp-auth { grid-template-columns: minmax(0, 1fr); }
   .sch-public.sch-site .lp-auth-aside { padding-block: 1.75rem; }
   .sch-public.sch-site .lp-auth-aside ul, .sch-public.sch-site .lp-auth-aside .lp-tile { display: none; }

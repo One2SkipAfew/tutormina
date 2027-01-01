@@ -12,6 +12,11 @@ import {
   SchoolApplicationStatusCard, SignIn,
 } from './pages/Public';
 import Landing from './pages/Landing';
+import { PublicShell } from './components/PublicShell';
+import { NotificationProvider } from '../contexts/NotificationContext';
+import Contact from '../pages/Contact';
+import Terms from '../pages/Terms';
+import Privacy from '../pages/Privacy';
 import OnboardingWizard from './pages/OnboardingWizard';
 import Home from './pages/Home';
 import People from './pages/People';
@@ -111,6 +116,9 @@ export default function SchoolsApp({ basename }: { basename: string }) {
               <Route path="/register" element={<RegisterSchool />} />
               <Route path="/join" element={<Join />} />
               <Route path="/reset-password" element={<ResetPassword />} />
+              <Route path="/terms" element={<PublicShell><Terms product="schools" /></PublicShell>} />
+              <Route path="/privacy" element={<PublicShell><Privacy product="schools" /></PublicShell>} />
+              <Route path="/contact" element={<PublicShell><NotificationProvider><Contact product="schools" /></NotificationProvider></PublicShell>} />
               <Route path="/app" element={<RequireSchool><SchoolLayout /></RequireSchool>}>
                 <Route index element={<Home />} />
                 <Route path="profile" element={<SchoolProfile />} />
