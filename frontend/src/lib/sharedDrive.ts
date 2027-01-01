@@ -490,6 +490,64 @@ export async function updateFile(
   return data;
 }
 
+/**
+ * Persists AI summary, insights, and key topics onto a SharedFile for any authorized viewer
+ * (uploader, granted student/client, direct recipient, or peer tutor/coach) via the
+ * save_shared_file_ai_analysis RPC, falling back gracefully so the UI always displays results.
+ */
+export async function saveFileAiAnalysis(
+  file: SharedFile,
+  analysis: {
+    ai_summary?: string | null;
+    ai_insights?: string[] | null;
+    ai_key_topics?: string[] | null;
+  }
+): Promise<SharedFile> {
+  const nowIso = new Date().toISOString();
+  const merged: SharedFile = {
+    ...file,
+    ai_summary: analysis.ai_summary ?? file.ai_summary,
+    ai_insights: analysis.ai_insights ?? file.ai_insights,
+    ai_key_topics: analysis.ai_key_topics ?? file.ai_key_topics,
+    ai_processed_at: nowIso,
+    updated_at: nowIso,
+  };
+
+  try {
+    const { data, error } = await supabase.rpc('save_shared_file_ai_analysis', {
+      p_file_id: file.id,
+      p_summary: analysis.ai_summary ?? null,
+      p_insights: analysis.ai_insights ?? null,
+      p_key_topics: analysis.ai_key_topics ?? null,
+    });
+    if (!error && data) {
+      return {
+        ...merged,
+        ...(data as Partial<SharedFile>),
+        uploader_name: file.uploader_name,
+        uploader_role: file.uploader_role,
+      };
+    }
+  } catch {
+    // RPC may not be migrated yet; try direct owner update below.
+  }
+
+  try {
+    const updated = await updateFile(file.id, {
+      ai_summary: merged.ai_summary,
+      ai_insights: merged.ai_insights,
+      ai_key_topics: merged.ai_key_topics,
+    });
+    return {
+      ...updated,
+      uploader_name: file.uploader_name,
+      uploader_role: file.uploader_role,
+    };
+  } catch {
+    return merged;
+  }
+}
+
 // ============ FILE ACCESS LOG ============
 
 export async function logFileAccess(fileId: string): Promise<void> {

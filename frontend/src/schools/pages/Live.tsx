@@ -4,6 +4,7 @@ import { ArrowLeft, CalendarPlus, Square, Trash2, Video } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSchool } from '../context/SchoolContext';
 import { buildRoomUrl } from '../../lib/videoRooms';
+import { holdSession } from '../../lib/sessionKeepAlive';
 import { cohortsForView, formatDate, joinLiveClass, must, supabase } from '../lib/api';
 import type { LiveClass } from '../lib/types';
 import { Badge, Empty, Field, Loading, Modal, PageHeader, useToast } from '../components/ui';
@@ -121,6 +122,9 @@ export function LiveRoom() {
   const [live, setLive] = useState<LiveClass | null>(null);
   const [src, setSrc] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Suspend automatic inactivity logout while inside a live video class.
+  useEffect(() => holdSession('schools-live-video-class'), []);
 
   useEffect(() => {
     if (!id) return;

@@ -22,35 +22,20 @@ import {
   BookMarked,
   Sparkles,
   Download,
-  Paperclip,
-  Eye,
   ExternalLink,
   X,
 } from 'lucide-react';
 import { useToast } from '../../contexts/NotificationContext';
-import ResourceViewerModal from '../../components/dashboard/ResourceViewerModal';
+import ResourceViewerModal, { type ResourceViewerTab } from '../../components/dashboard/ResourceViewerModal';
 import {
   FileThumbnailStage,
   TactileFolderCard,
-  isImageFile,
 } from '../../components/dashboard/ResourceCardVisuals';
 import '../../styles/shared-drive.css';
 
 interface SharedFileWithAiNote extends SharedFile {
   _aiNote?: AiSessionNote;
 }
-
-const getIconForFileType = (type: FileType | string, size = 20) => {
-  switch (type) {
-    case 'document': return <FileText size={size} />;
-    case 'video': return <Film size={size} />;
-    case 'past_paper': return <Edit3 size={size} />;
-    case 'notes': return <Book size={size} />;
-    case 'course_material': return <BookOpen size={size} />;
-    case 'recording': return <Mic size={size} />;
-    default: return <Paperclip size={size} />;
-  }
-};
 
 const FILE_TYPE_FILTERS: { value: FileType | ''; label: string; icon: React.ReactNode }[] = [
   { value: '', label: 'All', icon: <LayoutGrid size={14} /> },
@@ -75,12 +60,15 @@ export default function SharedDrive() {
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchQuery, setSearchQuery] = useState('');
   const [activeFilter, setActiveFilter] = useState<FileType | ''>('');
-  const [selectedFile, setSelectedFile] = useState<SharedFileWithAiNote | null>(null);
   const [viewingFile, setViewingFile] = useState<SharedFileWithAiNote | null>(null);
+  const [viewerInitialTab, setViewerInitialTab] = useState<ResourceViewerTab>('content');
   const { showToast } = useToast();
 
-  // Synchronous on purpose (see downloadFile): the save starts inside the tap, so phone browsers
-  // don't block it as a non-user-initiated download.
+  const openViewer = (file: SharedFileWithAiNote, tab: ResourceViewerTab = 'content') => {
+    setViewerInitialTab(tab);
+    setViewingFile(file);
+  };
+
   const handleDownload = (file: SharedFile) => {
     try {
       downloadFile(file);
@@ -94,10 +82,20 @@ export default function SharedDrive() {
     setLoading(true);
     try {
       if (currentFolderId === 'ai-notes') {
-        const notes = await getSessionNotes();
+        const [notes, allAccessibleFiles] = await Promise.all([
+          getSessionNotes(),
+          getFiles({ search: searchQuery || undefined }),
+        ]);
         setFolders([]);
-        setFiles(
-          notes.map((n): SharedFileWithAiNote => ({
+
+        const noteCards: SharedFileWithAiNote[] = notes
+          .filter(
+            (n) =>
+              !searchQuery.trim() ||
+              n.title.toLowerCase().includes(searchQuery.trim().toLowerCase()) ||
+              (n.summary ?? '').toLowerCase().includes(searchQuery.trim().toLowerCase())
+          )
+          .map((n): SharedFileWithAiNote => ({
             id: n.id,
             uploaded_by: n.profile_id,
             folder_id: 'ai-notes',
@@ -112,18 +110,21 @@ export default function SharedDrive() {
             visibility: 'private',
             shared_with_id: null,
             ai_summary: n.summary ?? null,
-            ai_insights: null,
+            ai_insights: n.insights ?? null,
             ai_key_topics: n.key_topics ?? null,
             ai_processed_at: n.created_at,
             created_at: n.created_at,
             updated_at: n.created_at,
             uploader_name: 'TutorMina AI',
             _aiNote: n,
-          }))
+          }));
+
+        const summarisedFiles = allAccessibleFiles.filter(
+          (f) => Boolean(f.ai_summary || (f.ai_insights && f.ai_insights.length > 0))
         );
+
+        setFiles([...noteCards, ...summarisedFiles]);
       } else if (currentFolderId === null && !searchQuery.trim() && !activeFilter) {
-        // At root (unfiltered): show accessible root folders + unfiled files + any individually
-        // shared file whose parent folder wasn't shared, keeping folder contents neatly grouped.
         const [folderData, allFiles, allAccessibleFoldersRes] = await Promise.all([
           getFolders(null),
           getFiles({}),
@@ -170,13 +171,13 @@ export default function SharedDrive() {
 
   const navigateToFolder = (folder: Folder) => {
     setCurrentFolderId(folder.id);
-    setFolderPath(prev => [...prev, { id: folder.id, name: folder.name }]);
+    setFolderPath((prev) => [...prev, { id: folder.id, name: folder.name }]);
   };
 
   const navigateToBreadcrumb = (index: number) => {
     const target = folderPath[index];
     setCurrentFolderId(target.id);
-    setFolderPath(prev => prev.slice(0, index + 1));
+    setFolderPath((prev) => prev.slice(0, index + 1));
   };
 
   return (
@@ -197,7 +198,7 @@ export default function SharedDrive() {
           type="search"
           placeholder="Search resources by title, coach, or topic..."
           value={searchQuery}
-          onChange={e => setSearchQuery(e.target.value)}
+          onChange={(e) => setSearchQuery(e.target.value)}
         />
         {searchQuery && (
           <button
@@ -213,7 +214,7 @@ export default function SharedDrive() {
 
       {/* Filters */}
       <div className="drive-filters">
-        {FILE_TYPE_FILTERS.map(f => (
+        {FILE_TYPE_FILTERS.map((f) => (
           <button
             key={f.value}
             type="button"
@@ -236,7 +237,10 @@ export default function SharedDrive() {
           onClick={() => {
             setActiveFilter('');
             setCurrentFolderId('ai-notes');
-            setFolderPath([{ id: null, name: 'SharedDrive' }, { id: 'ai-notes', name: 'AI Insights & Summaries' }]);
+            setFolderPath([
+              { id: null, name: 'SharedDrive' },
+              { id: 'ai-notes', name: 'AI Insights & Summaries' },
+            ]);
           }}
         >
           <Sparkles size={14} color={currentFolderId === 'ai-notes' ? '#FFFFFF' : '#C03B0E'} />
@@ -266,7 +270,7 @@ export default function SharedDrive() {
               <span style={{ display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
                 <span className="drive-path-separator">›</span>
                 <span className="drive-path-item current">
-                  {FILE_TYPE_FILTERS.find(f => f.value === activeFilter)?.label}
+                  {FILE_TYPE_FILTERS.find((f) => f.value === activeFilter)?.label}
                 </span>
               </span>
             )}
@@ -299,16 +303,18 @@ export default function SharedDrive() {
       {/* Content */}
       {loading ? (
         <div className="empty-state">
-          <div className="empty-state-icon"><Loader size={40} className="spin" color="#265336" /></div>
+          <div className="empty-state-icon">
+            <Loader size={40} className="spin" color="#265336" />
+          </div>
           <div className="empty-state-title">Loading resources...</div>
         </div>
       ) : folders.length === 0 && files.length === 0 ? (
         <div className="content-panel">
           <div className="empty-state">
-            <div className="empty-state-icon"><FolderOpen size={46} color="#3E6B4C" /></div>
-            <div className="empty-state-title">
-              {searchQuery ? 'No results found' : 'Nothing here yet'}
+            <div className="empty-state-icon">
+              <FolderOpen size={46} color="#3E6B4C" />
             </div>
+            <div className="empty-state-title">{searchQuery ? 'No results found' : 'Nothing here yet'}</div>
             <div className="empty-state-text">
               {searchQuery
                 ? `No resources match "${searchQuery}". Try a different search term.`
@@ -326,7 +332,7 @@ export default function SharedDrive() {
       ) : (
         <div className={`file-grid ${viewMode === 'list' ? 'list-view' : ''}`}>
           {/* Folders */}
-          {folders.map(folder => (
+          {folders.map((folder) => (
             <TactileFolderCard
               key={folder.id}
               folder={folder}
@@ -337,221 +343,96 @@ export default function SharedDrive() {
           ))}
 
           {/* Files */}
-          {files.map(file => (
-            <div key={file.id} className="file-card" onClick={() => setSelectedFile(file)}>
-              <FileThumbnailStage file={file} compact={viewMode === 'list'} />
+          {files.map((file) => {
+            const supportsAi = file.file_type !== 'video' && !(file.mime_type || '').startsWith('video/');
+            return (
+              <div
+                key={file.id}
+                className="file-card"
+                onClick={() => openViewer(file, file._aiNote ? 'ai' : 'content')}
+              >
+                <FileThumbnailStage file={file} compact={viewMode === 'list'} />
 
-              <div className="file-card-body">
-                <div className="file-card-title" title={file.title}>{file.title}</div>
-                <div className="file-card-meta">
-                  {file.uploader_name && (
-                    <span className="file-card-uploader" title={file.uploader_name}>
-                      {file.uploader_role === 'tutor' ? (
-                        <GraduationCap size={12} />
-                      ) : file.uploader_role === 'coach' ? (
-                        <Users size={12} />
-                      ) : (
-                        <BookMarked size={12} />
-                      )}
-                      {file.uploader_name}
-                    </span>
-                  )}
-                  {(file.file_size_bytes ?? 0) > 0 && (
-                    <>
-                      <span>&middot;</span>
-                      <span>{formatFileSize(file.file_size_bytes)}</span>
-                    </>
-                  )}
+                <div className="file-card-body">
+                  <div className="file-card-title" title={file.title}>{file.title}</div>
+                  <div className="file-card-meta">
+                    {file.uploader_name && (
+                      <span className="file-card-uploader" title={file.uploader_name}>
+                        {file.uploader_role === 'tutor' ? (
+                          <GraduationCap size={12} />
+                        ) : file.uploader_role === 'coach' ? (
+                          <Users size={12} />
+                        ) : (
+                          <BookMarked size={12} />
+                        )}
+                        {file.uploader_name}
+                      </span>
+                    )}
+                    {(file.file_size_bytes ?? 0) > 0 && (
+                      <>
+                        <span>&middot;</span>
+                        <span>{formatFileSize(file.file_size_bytes)}</span>
+                      </>
+                    )}
+                  </div>
                 </div>
-              </div>
 
-              <div className="tm-card-footer" onClick={e => e.stopPropagation()}>
-                {file.ai_summary ? (
-                  <button
-                    type="button"
-                    className="tm-ai-summary-link"
-                    onClick={() => setSelectedFile(file)}
-                  >
-                    <Sparkles size={13} />
-                    AI Summary
-                  </button>
-                ) : (
-                  <span style={{ fontSize: '0.72rem', color: '#717971', textTransform: 'capitalize', fontWeight: 500 }}>
-                    {file.file_type.replace('_', ' ')}
-                  </span>
-                )}
-
-                <div className="tm-card-actions">
-                  {!file._aiNote && (
+                <div className="tm-card-footer" onClick={(e) => e.stopPropagation()}>
+                  {supportsAi ? (
                     <button
                       type="button"
-                      onClick={() => setViewingFile(file)}
+                      className="tm-ai-summary-link"
+                      onClick={() => openViewer(file, 'ai')}
+                      title={file.ai_summary ? 'View AI Summary & Insights' : 'Generate AI Summary & Insights'}
+                    >
+                      <Sparkles size={13} />
+                      AI Summary
+                    </button>
+                  ) : (
+                    <span style={{ fontSize: '0.72rem', color: '#717971', textTransform: 'capitalize', fontWeight: 500 }}>
+                      {file.file_type.replace('_', ' ')}
+                    </span>
+                  )}
+
+                  <div className="tm-card-actions">
+                    <button
+                      type="button"
+                      onClick={() => openViewer(file, 'content')}
                       title="Open in viewer"
                     >
                       <ExternalLink size={15} />
                     </button>
-                  )}
-                  {file.file_url && (
-                    <button
-                      type="button"
-                      onClick={() => handleDownload(file)}
-                      title="Download file"
-                      aria-label={`Download ${file.title}`}
-                    >
-                      <Download size={15} />
-                    </button>
-                  )}
+                    {file.file_url && (
+                      <button
+                        type="button"
+                        onClick={() => handleDownload(file)}
+                        title="Download file"
+                        aria-label={`Download ${file.title}`}
+                      >
+                        <Download size={15} />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
 
-      {/* File Detail Modal */}
-      {selectedFile && (
-        <div className="upload-modal-overlay" onClick={() => setSelectedFile(null)}>
-          <div className="upload-modal" onClick={e => e.stopPropagation()} style={{ maxWidth: '640px' }}>
-            <div className="upload-modal-header">
-              <h3 className="upload-modal-title" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                {getIconForFileType(selectedFile.file_type, 19)} {selectedFile.title}
-              </h3>
-              <button type="button" className="upload-modal-close" onClick={() => setSelectedFile(null)}>×</button>
-            </div>
-            <div className="upload-modal-body">
-              {isImageFile(selectedFile) && selectedFile.file_url && (
-                <div
-                  style={{
-                    marginBottom: '1.15rem',
-                    borderRadius: '10px',
-                    overflow: 'hidden',
-                    border: '1px solid #D5D2C8',
-                    background: '#162019',
-                    maxHeight: '280px',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                  }}
-                >
-                  <img
-                    src={selectedFile.file_url}
-                    alt={selectedFile.title}
-                    style={{ maxWidth: '100%', maxHeight: '280px', objectFit: 'contain', display: 'block' }}
-                  />
-                </div>
-              )}
-
-              {(selectedFile.file_size_bytes ?? 0) > 0 && (
-                <div
-                  style={{
-                    display: 'grid',
-                    gridTemplateColumns: '1fr 1fr',
-                    gap: '0.65rem',
-                    fontSize: '0.84rem',
-                    marginBottom: '1.2rem',
-                    padding: '0.85rem 1rem',
-                    background: '#F4F1EA',
-                    border: '1px solid #D5D2C8',
-                    borderRadius: '10px',
-                    color: '#151E17',
-                  }}
-                >
-                  <div><strong>Type:</strong> <span style={{ textTransform: 'capitalize' }}>{selectedFile.file_type.replace('_', ' ')}</span></div>
-                  <div><strong>Size:</strong> {formatFileSize(selectedFile.file_size_bytes)}</div>
-                  <div><strong>Uploaded by:</strong> {selectedFile.uploader_name}</div>
-                  <div><strong>Date:</strong> {new Date(selectedFile.created_at).toLocaleDateString()}</div>
-                </div>
-              )}
-
-              {selectedFile.description && (
-                <div style={{ marginBottom: '1.15rem' }}>
-                  <strong style={{ fontSize: '0.84rem', color: '#151E17' }}>Description</strong>
-                  <p style={{ fontSize: '0.85rem', color: '#454E46', marginTop: '0.25rem', lineHeight: 1.55 }}>
-                    {selectedFile.description}
-                  </p>
-                </div>
-              )}
-
-              {selectedFile.ai_summary ? (
-                <div className="ai-panel">
-                  <div className="ai-panel-header">
-                    <span className="ai-panel-icon"><Sparkles size={16} /></span>
-                    <span className="ai-panel-title">AI Summary</span>
-                  </div>
-                  <div className="ai-panel-content">{selectedFile.ai_summary}</div>
-                  {selectedFile.ai_key_topics && selectedFile.ai_key_topics.length > 0 && (
-                    <div className="ai-panel-topics">
-                      {selectedFile.ai_key_topics.map((topic, i) => (
-                        <span key={i} className="ai-topic-tag">{topic}</span>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              ) : !selectedFile._aiNote ? (
-                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.5rem' }}>
-                  <button
-                    type="button"
-                    className="btn btn-primary"
-                    style={{ display: 'inline-flex', alignItems: 'center', gap: '0.45rem', fontSize: '0.86rem' }}
-                    onClick={() => {
-                      setViewingFile(selectedFile);
-                      setSelectedFile(null);
-                    }}
-                  >
-                    <Eye size={16} /> View Resource &amp; Generate AI Summary
-                  </button>
-                </div>
-              ) : null}
-
-              {selectedFile._aiNote && (
-                <div style={{ marginTop: '1.25rem', padding: '1.1rem', background: '#F4F1EA', borderRadius: '10px', border: '1px solid #D5D2C8' }}>
-                  <h4 style={{ fontSize: '0.88rem', marginBottom: '0.6rem', display: 'flex', alignItems: 'center', gap: '0.4rem', color: '#151E17' }}>
-                    <FileText size={16} color="#265336" /> Full Transcript
-                  </h4>
-                  <div style={{ fontSize: '0.84rem', color: '#454E46', maxHeight: '280px', overflowY: 'auto', whiteSpace: 'pre-wrap', lineHeight: 1.65 }}>
-                    {selectedFile._aiNote.transcript || 'No transcript available.'}
-                  </div>
-                </div>
-              )}
-            </div>
-            <div className="upload-modal-footer" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              {!selectedFile._aiNote ? (
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.84rem' }}
-                  onClick={() => {
-                    setViewingFile(selectedFile);
-                    setSelectedFile(null);
-                  }}
-                >
-                  <Eye size={15} /> Open in Viewer
-                </button>
-              ) : <span />}
-
-              {selectedFile.file_url && (
-                <button
-                  type="button"
-                  className="btn btn-primary"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '0.4rem', fontSize: '0.84rem' }}
-                  onClick={() => handleDownload(selectedFile)}
-                >
-                  <Download size={15} /> Download
-                </button>
-              )}
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Full Resource Viewer Window */}
+      {/* Full Resource & AI Viewer Window */}
       {viewingFile && (
         <ResourceViewerModal
           file={viewingFile}
+          initialTab={viewerInitialTab}
           onClose={() => setViewingFile(null)}
-          onFileUpdated={updated => {
-            setFiles(prev => prev.map(f => (f.id === updated.id ? updated : f)));
-            setViewingFile(updated);
+          onFileUpdated={(updated) => {
+            setFiles((prev) =>
+              prev.map((f) =>
+                f.id === updated.id ? { ...updated, _aiNote: f._aiNote } : f
+              )
+            );
+            setViewingFile((prev) => (prev ? { ...updated, _aiNote: prev._aiNote } : null));
           }}
         />
       )}

@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { CSSProperties } from 'react';
+import { brandStyle } from '../lib/brand';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
   Check, ChevronDown, FolderOpen, Home, LibraryBig, LogOut, MessageCircle, MoreHorizontal,
@@ -86,13 +87,7 @@ export default function SchoolLayout() {
 
   const doSignOut = async () => { await signOut(); navigate('/'); };
 
-  const customStyle: CSSProperties = {};
-  if (school?.font_family) {
-    customStyle.fontFamily = `'${school.font_family}', system-ui, -apple-system, sans-serif`;
-  }
-  if (school?.primary_color_rgb && /^\s*\d+\s*,\s*\d+\s*,\s*\d+\s*$/.test(school.primary_color_rgb)) {
-    (customStyle as Record<string, string>)['--sch-accent'] = `rgb(${school.primary_color_rgb})`;
-  }
+  const customStyle: CSSProperties = brandStyle(school);
 
   const activeViewLabel = viewDisplayLabel(view, member?.member_title);
 
@@ -100,7 +95,7 @@ export default function SchoolLayout() {
     <div className={`sch-shell sch-view-${view}`} style={customStyle}>
       <header className="sch-topbar">
         <div className="sch-topbar-brand">
-          <img src={school?.logo_url || '/logo.png'} alt="" style={{ borderRadius: '8px', objectFit: 'cover' }} />
+          <img src={school?.logo_url || '/schools-logo.png'} alt="" style={{ borderRadius: '8px', objectFit: 'cover' }} />
           <div>
             <strong>{school?.trading_name || school?.name}</strong>
             <span>TutorMina Schools</span>

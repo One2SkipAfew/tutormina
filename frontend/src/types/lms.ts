@@ -87,17 +87,32 @@ export interface StudentDetails {
   updated_at: string;
 }
 
+export type LearningEventType =
+  | 'benchmark'
+  | 'deadline'
+  | 'submission'
+  | 'test'
+  | 'exam'
+  | 'meeting_session'
+  | 'review';
+
 export interface LearningEvent {
   id: string;
   student_id: string;
-  event_type: 'benchmark' | 'deadline' | 'submission' | 'test' | 'exam';
+  event_type: LearningEventType;
   title: string;
   description: string | null;
   event_date: string | null;
   status: 'upcoming' | 'completed';
   result_text: string | null;
+  result_notes?: string | null;
   result_file_url: string | null;
+  created_by?: string | null;
   created_at: string;
+  // Virtual display fields enriched on read
+  creator_name?: string;
+  creator_role?: UserRole;
+  student_name?: string;
 }
 
 export interface WorkExperience {

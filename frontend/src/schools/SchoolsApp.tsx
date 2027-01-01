@@ -3,13 +3,15 @@ import type { ReactNode } from 'react';
 import { BrowserRouter, Link, Navigate, Route, Routes } from 'react-router-dom';
 import { LogOut, RefreshCw, School as SchoolIcon } from 'lucide-react';
 import { AuthProvider, useAuth } from '../contexts/AuthContext';
+import InactivityLogout from '../components/shared/InactivityLogout';
 import { SchoolProvider, useSchool } from './context/SchoolContext';
 import { Loading, ToastProvider } from './components/ui';
 import SchoolLayout from './components/SchoolLayout';
 import {
-  ForcePasswordResetCard, Join, Landing, RegisterSchool, ResetPassword,
+  ForcePasswordResetCard, Join, RegisterSchool, ResetPassword,
   SchoolApplicationStatusCard, SignIn,
 } from './pages/Public';
+import Landing from './pages/Landing';
 import OnboardingWizard from './pages/OnboardingWizard';
 import Home from './pages/Home';
 import People from './pages/People';
@@ -89,7 +91,7 @@ function usePageChrome() {
     const manifest = Object.assign(document.createElement('link'), { rel: 'manifest', href: '/schools-manifest.webmanifest' });
     const theme = Object.assign(document.createElement('meta'), { name: 'theme-color', content: '#2f6f4f' });
     const apple = Object.assign(document.createElement('meta'), { name: 'apple-mobile-web-app-capable', content: 'yes' });
-    const touch = Object.assign(document.createElement('link'), { rel: 'apple-touch-icon', href: '/logo.png' });
+    const touch = Object.assign(document.createElement('link'), { rel: 'apple-touch-icon', href: '/schools-logo.png' });
     [manifest, theme, apple, touch].forEach(add);
     return () => added.forEach(el => el.remove());
   }, []);
@@ -102,6 +104,7 @@ export default function SchoolsApp({ basename }: { basename: string }) {
       <SchoolProvider>
         <ToastProvider>
           <BrowserRouter basename={basename || undefined}>
+            <InactivityLogout loginPath="/signin" />
             <Routes>
               <Route path="/" element={<Landing />} />
               <Route path="/signin" element={<SignIn />} />

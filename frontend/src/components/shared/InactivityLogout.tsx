@@ -1,40 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { useLocation, useNavigate } from 'react-router-dom';
+import { useHref, useLocation, useNavigate } from 'react-router-dom';
 import { Clock } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
-import { isSessionHeld } from '../../lib/sessionKeepAlive';
+import {
+  ACTIVITY_KEY, clearIdleLogoutFlag, clearSharedActivity, readSharedActivity, setIdleLogoutFlag,
+  writeSharedActivity,
+} from '../../lib/sessionActivity';
+import { isSessionHeld, KEEPALIVE_CHANGE_EVENT } from '../../lib/sessionKeepAlive';
+import { clearStoredSession } from '../../lib/supabaseClient';
 
 /** Signed-in users are logged out after this long without any interaction. */
-export const IDLE_LIMIT_MS = 60 * 60 * 1000;
+const IDLE_LIMIT_MS = 30 * 60 * 1000;
 /** How long before that the countdown warning is shown. */
-export const WARNING_MS = 60 * 1000;
+const WARNING_MS = 60 * 1000;
 
-const ACTIVITY_KEY = 'tm-last-activity';
-/** Read by the login page to explain why the user was signed out. */
-export const IDLE_LOGOUT_FLAG = 'tm-idle-logout';
-
-/** Pages where an hour without input is normal (a video call), so the timer is suspended. */
-const EXEMPT_PREFIXES = ['/dashboard/video-room/', '/dashboard/live-session'];
+/** Pages where 30 minutes without input is normal (a video call), so the timer is suspended. */
+const EXEMPT_PREFIXES = ['/dashboard/video-room/', '/dashboard/live-session', '/app/live/'];
 
 const ACTIVITY_EVENTS = ['mousemove', 'mousedown', 'keydown', 'touchstart', 'scroll', 'wheel', 'click'] as const;
 const WRITE_THROTTLE_MS = 5000;
 const SIGN_OUT_TIMEOUT_MS = 5000;
 
-function readSharedActivity(): number {
-  try {
-    return Number(window.localStorage.getItem(ACTIVITY_KEY)) || 0;
-  } catch {
-    return 0;
-  }
-}
-
-function writeSharedActivity(ts: number) {
-  try {
-    window.localStorage.setItem(ACTIVITY_KEY, String(ts));
-  } catch {
-    // Storage blocked (private mode): this tab still tracks its own activity in memory.
-  }
-}
+const isExempt = (path: string) => EXEMPT_PREFIXES.some((p) => path.startsWith(p)) || isSessionHeld();
 
 function formatCountdown(seconds: number): string {
   const m = Math.floor(seconds / 60);
@@ -43,21 +30,26 @@ function formatCountdown(seconds: number): string {
 }
 
 /**
- * Logs the user out after an hour of inactivity, with a one-minute countdown warning.
+ * Logs the user out after 30 minutes of inactivity, with a one-minute countdown warning.
  *
- * - Idle time is computed from timestamps (not by counting timer ticks), so a laptop that was asleep
- *   or a throttled background tab still logs out on time, and straight away if the limit has passed.
+ * - Idle time is computed from stored timestamps (not by counting timer ticks), so a laptop that was
+ *   asleep, a throttled background tab, or a tab that was closed and reopened all log out on time.
  * - The last-activity time is shared through localStorage, so using one tab keeps the others alive,
  *   and a decision in one tab ("Stay signed in") dismisses the warning in the rest.
  * - While the warning is showing, stray mouse movement does not dismiss it: the user has to choose.
+ *
+ * `loginPath` is where to go afterwards ("/signin" in TutorMina Schools).
  */
-export default function InactivityLogout() {
-  const { session, signOut } = useAuth();
+export default function InactivityLogout({ loginPath = '/login' }: { loginPath?: string }) {
+  const { session, loading: authLoading, signOut } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const loginHref = useHref(loginPath);
   const [secondsLeft, setSecondsLeft] = useState<number | null>(null);
 
-  const lastActivityRef = useRef(0); // set on mount by recordActivity()
+  const userId = session?.user?.id;
+
+  const lastActivityRef = useRef(0);
   const lastWriteRef = useRef(0);
   const warningVisibleRef = useRef(false);
   const loggingOutRef = useRef(false);
@@ -68,51 +60,50 @@ export default function InactivityLogout() {
     pathRef.current = location.pathname;
   }, [location.pathname]);
 
-  const recordActivity = useCallback((force = false) => {
-    const now = Date.now();
-    lastActivityRef.current = now;
-    if (force || now - lastWriteRef.current >= WRITE_THROTTLE_MS) {
-      lastWriteRef.current = now;
-      writeSharedActivity(now);
+  // Signed out (by any route): forget the old timestamp so it can't count against the next sign-in.
+  useEffect(() => {
+    if (!authLoading && !userId) {
+      lastActivityRef.current = 0;
+      clearSharedActivity();
     }
-  }, []);
+  }, [authLoading, userId]);
+
+  const recordActivity = useCallback(
+    (force = false) => {
+      if (!userId || loggingOutRef.current) return;
+      const now = Date.now();
+      lastActivityRef.current = now;
+      if (force || now - lastWriteRef.current >= WRITE_THROTTLE_MS) {
+        lastWriteRef.current = now;
+        writeSharedActivity(userId, now);
+      }
+    },
+    [userId]
+  );
 
   const logOut = useCallback(async () => {
     if (loggingOutRef.current) return;
     loggingOutRef.current = true;
-    try {
-      window.sessionStorage.setItem(IDLE_LOGOUT_FLAG, '1');
-    } catch {
-      // Non-essential: only used to show an explanation on the login page.
-    }
+    setIdleLogoutFlag();
     setSecondsLeft(null);
     warningVisibleRef.current = false;
 
-    // Normally signOut resolves in a moment. But if the network is down or the auth library is
-    // stuck, a user we decided to log out must not simply stay signed in: after a few seconds we
-    // clear the stored session ourselves and reload to the login page.
-    const finished = await Promise.race([
-      signOut().then(() => true, () => true),
-      new Promise<boolean>((resolve) => window.setTimeout(() => resolve(false), SIGN_OUT_TIMEOUT_MS)),
+    await Promise.race([
+      signOut().catch(() => undefined),
+      new Promise((resolve) => window.setTimeout(resolve, SIGN_OUT_TIMEOUT_MS)),
     ]);
 
-    if (!finished) {
-      for (const store of [window.localStorage, window.sessionStorage]) {
-        try {
-          Object.keys(store)
-            .filter((key) => /^sb-.*-auth-token/.test(key))
-            .forEach((key) => store.removeItem(key));
-        } catch {
-          // Storage blocked: nothing stored to clear.
-        }
-      }
-      window.location.assign('/login');
+    // With no network (e.g. a laptop that just woke up) Supabase keeps the session when sign-out
+    // fails. The user must not stay signed in, so clear it ourselves and reload the login page.
+    if (clearStoredSession()) {
+      clearSharedActivity();
+      window.location.assign(loginHref);
       return;
     }
 
     loggingOutRef.current = false;
-    navigate('/login', { replace: true });
-  }, [signOut, navigate]);
+    navigate(loginPath, { replace: true });
+  }, [signOut, navigate, loginPath, loginHref]);
 
   const staySignedIn = useCallback(() => {
     warningVisibleRef.current = false;
@@ -120,21 +111,26 @@ export default function InactivityLogout() {
     recordActivity(true);
   }, [recordActivity]);
 
-  const signedIn = Boolean(session);
-
   useEffect(() => {
-    if (!signedIn) return;
+    if (!userId) return;
+    if (!loggingOutRef.current) clearIdleLogoutFlag(); // Signed in again: the sign-in notice is done.
 
-    recordActivity(true);
-
-    const onActivity = () => {
-      if (!warningVisibleRef.current) recordActivity();
-    };
-    ACTIVITY_EVENTS.forEach((evt) => window.addEventListener(evt, onActivity, { passive: true, capture: true }));
+    // Check the stored time before overwriting it, so reopening the site after the limit logs the
+    // user out instead of restarting the clock.
+    const lastSeen = readSharedActivity(userId);
+    if (lastSeen > 0) {
+      lastActivityRef.current = lastSeen;
+      if (!isExempt(pathRef.current) && Date.now() - lastSeen >= IDLE_LIMIT_MS) {
+        void logOut();
+        return;
+      }
+    } else {
+      recordActivity(true);
+    }
 
     const tick = () => {
-      const exempt = EXEMPT_PREFIXES.some((p) => pathRef.current.startsWith(p)) || isSessionHeld();
-      if (exempt) {
+      if (loggingOutRef.current) return;
+      if (isExempt(pathRef.current)) {
         warningVisibleRef.current = false;
         setSecondsLeft(null);
         recordActivity();
@@ -142,8 +138,8 @@ export default function InactivityLogout() {
       }
 
       // Another tab may have seen activity more recently than this one.
-      const last = Math.max(lastActivityRef.current, readSharedActivity());
-      const idleFor = Date.now() - last;
+      lastActivityRef.current = Math.max(lastActivityRef.current, readSharedActivity(userId));
+      const idleFor = Date.now() - lastActivityRef.current;
 
       if (idleFor >= IDLE_LIMIT_MS) {
         void logOut();
@@ -157,20 +153,43 @@ export default function InactivityLogout() {
       }
     };
 
+    // On waking from sleep a mouse movement can arrive before the next tick. It must not restart the
+    // clock once the warning is due, so let tick() decide first.
+    const onActivity = () => {
+      if (Date.now() - lastActivityRef.current >= IDLE_LIMIT_MS - WARNING_MS) tick();
+      else if (!warningVisibleRef.current) recordActivity();
+    };
+
+    const onStorage = (e: StorageEvent) => {
+      if (e.key === ACTIVITY_KEY) tick();
+    };
+
+    // A call, recording or AI job starting or finishing counts as activity.
+    const onKeepAliveChange = () => {
+      warningVisibleRef.current = false;
+      setSecondsLeft(null);
+      recordActivity(true);
+    };
+
+    ACTIVITY_EVENTS.forEach((evt) => window.addEventListener(evt, onActivity, { passive: true, capture: true }));
     const interval = window.setInterval(tick, 1000);
     // Timers are throttled in background tabs and paused during sleep: re-check the moment we return.
     document.addEventListener('visibilitychange', tick);
     window.addEventListener('focus', tick);
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(KEEPALIVE_CHANGE_EVENT, onKeepAliveChange);
 
     return () => {
       ACTIVITY_EVENTS.forEach((evt) => window.removeEventListener(evt, onActivity, { capture: true }));
       window.clearInterval(interval);
       document.removeEventListener('visibilitychange', tick);
       window.removeEventListener('focus', tick);
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(KEEPALIVE_CHANGE_EVENT, onKeepAliveChange);
     };
-  }, [signedIn, recordActivity, logOut]);
+  }, [userId, recordActivity, logOut]);
 
-  const warningOpen = signedIn && secondsLeft !== null;
+  const warningOpen = Boolean(userId) && secondsLeft !== null;
 
   // Move focus into the dialog when it appears; Escape means "keep me signed in" (the safe choice).
   useEffect(() => {
@@ -204,7 +223,7 @@ export default function InactivityLogout() {
         </div>
         <h3 id="idle-title" className="tm-modal-title">Still there?</h3>
         <p id="idle-message" className="tm-modal-message">
-          For your security you'll be logged out due to inactivity in
+          You&apos;ve been inactive for a while. For your security, you&apos;ll be logged out in
           <strong style={{ display: 'block', fontSize: '2rem', margin: '0.5rem 0 0', color: '#151E17', fontVariantNumeric: 'tabular-nums' }}>
             {formatCountdown(secondsLeft)}
           </strong>

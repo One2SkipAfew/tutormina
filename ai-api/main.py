@@ -80,7 +80,7 @@ except ImportError:
 # Groq model IDs — kept as env-overridable constants since Groq rotates/deprecates
 # preview models fairly often; check console.groq.com/docs/models if one stops working.
 GROQ_TEXT_MODEL = os.getenv("GROQ_TEXT_MODEL", "qwen/qwen3.8-27b")
-GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.6-27b")
+GROQ_VISION_MODEL = os.getenv("GROQ_VISION_MODEL", "qwen/qwen3.8-27b")
 GROQ_STT_MODEL = os.getenv("GROQ_STT_MODEL", "whisper-large-v3")
 SUPABASE_URL = os.getenv("SUPABASE_URL", "")
 SUPABASE_SERVICE_ROLE_KEY = os.getenv("SUPABASE_SERVICE_ROLE_KEY", "")
@@ -112,7 +112,7 @@ ALLOWED_ORIGINS = [
     o.strip()
     for o in os.getenv(
         "ALLOWED_ORIGINS",
-        "http://localhost:5173,http://localhost:5555,http://localhost:3000,https://tutormina.netlify.app,https://tutormina.africa,https://www.tutormina.africa,https://schools.tutormina.africa",
+        "http://localhost:5173,http://127.0.0.1:5173,http://schools.localhost:5173,http://localhost:5555,http://localhost:3000,https://tutormina.netlify.app,https://tutormina.africa,https://www.tutormina.africa,https://schools.tutormina.africa",
     ).split(",")
     if o.strip()
 ]
@@ -256,7 +256,7 @@ def _strip_reasoning(text: Optional[str]) -> str:
     return cleaned.strip()
 
 
-async def _call_groq(system_prompt: str, user_prompt: str, max_tokens: int = 4096) -> str:
+async def _call_groq(system_prompt: str, user_prompt: str, max_tokens: int = 8192) -> str:
     """Call Groq's chat completions API for text generation."""
     if not groq_client:
         raise HTTPException(
@@ -392,6 +392,7 @@ class InsightsResponse(BaseModel):
     summary: str
     insights: list[str]
     key_topics: list[str]
+    extracted_text: Optional[str] = None
 
 
 class AudioResponse(BaseModel):
@@ -517,22 +518,269 @@ async def summarise_text(input: TextInput, user=Depends(ai_text_limit)):
         raise HTTPException(status_code=503, detail=f"AI service error: {exc}")
 
 
-# ---- File Summarisation ----
+# ---- File Summarisation & Universal Extraction ----
+
+
+async def _ocr_image_bytes(file_bytes: bytes, mime_type: str = "image/png") -> str:
+    """Extract printed and handwritten text from image bytes via Groq Vision."""
+    if not groq_client:
+        raise HTTPException(status_code=503, detail="AI service not configured.")
+
+    data_url = f"data:{mime_type};base64,{base64.b64encode(file_bytes).decode()}"
+    response = await asyncio.to_thread(
+        groq_client.chat.completions.create,
+        model=GROQ_VISION_MODEL,
+        messages=[
+            {
+                "role": "user",
+                "content": [
+                    {
+                        "type": "text",
+                        "text": (
+                            "Extract ALL text visible in this image. Include any handwritten text, "
+                            "printed text, numbers, formulas, diagrams with labels, and table contents. "
+                            "Preserve the layout structure as much as possible using clean markdown formatting. "
+                            "Output ONLY the extracted text without commentary."
+                        ),
+                    },
+                    {"type": "image_url", "image_url": {"url": data_url}},
+                ],
+            }
+        ],
+        max_tokens=4096,
+        temperature=0.1,
+    )
+    return _strip_reasoning(response.choices[0].message.content)
+
+
+async def _ocr_scanned_pdf(file_bytes: bytes, max_pages: int = 6) -> str:
+    """Fallback for image-only scanned PDFs: render pages via pypdfium2 and OCR with Groq Vision."""
+    try:
+        import pypdfium2 as pdfium
+    except ImportError:
+        return ""
+
+    if not groq_client:
+        return ""
+
+    def render_pages() -> list[bytes]:
+        pdf = pdfium.PdfDocument(file_bytes)
+        total = min(len(pdf), max_pages)
+        pngs: list[bytes] = []
+        for idx in range(total):
+            page = pdf[idx]
+            bitmap = page.render(scale=1.75)
+            pil_image = bitmap.to_pil()
+            buf = io.BytesIO()
+            pil_image.save(buf, format="PNG")
+            pngs.append(buf.getvalue())
+        return pngs
+
+    try:
+        page_images = await asyncio.to_thread(render_pages)
+    except Exception as exc:
+        logger.warning("Scanned PDF rendering failed: %s", exc)
+        return ""
+
+    extracted_pages: list[str] = []
+    for png_bytes in page_images:
+        try:
+            page_text = await _ocr_image_bytes(png_bytes, "image/png")
+            if page_text.strip():
+                extracted_pages.append(page_text.strip())
+        except Exception as exc:
+            logger.warning("Scanned PDF page OCR failed: %s", exc)
+
+    return "\n\n".join(extracted_pages)
+
+
+def _extract_ooxml_text(file_bytes: bytes) -> Optional[str]:
+    """Extract text from Word (.docx) or PowerPoint (.pptx) ZIP packages using stdlib only."""
+    import zipfile
+    import xml.etree.ElementTree as ET
+
+    if not zipfile.is_zipfile(io.BytesIO(file_bytes)):
+        return None
+
+    try:
+        with zipfile.ZipFile(io.BytesIO(file_bytes)) as zf:
+            names = set(zf.namelist())
+
+            # Word (.docx)
+            if "word/document.xml" in names:
+                xml_bytes = zf.read("word/document.xml")
+                root = ET.fromstring(xml_bytes)
+                paragraphs: list[str] = []
+                for elem in root.iter():
+                    if elem.tag.endswith("}p"):
+                        parts = [
+                            child.text
+                            for child in elem.iter()
+                            if child.tag.endswith("}t") and child.text
+                        ]
+                        line = "".join(parts).strip()
+                        if line:
+                            paragraphs.append(line)
+                return "\n\n".join(paragraphs)
+
+            # PowerPoint (.pptx)
+            slide_files = sorted(
+                n for n in names if n.startswith("ppt/slides/slide") and n.endswith(".xml")
+            )
+            if slide_files:
+                slides_text: list[str] = []
+                for idx, slide_name in enumerate(slide_files, start=1):
+                    root = ET.fromstring(zf.read(slide_name))
+                    lines: list[str] = []
+                    for elem in root.iter():
+                        if elem.tag.endswith("}p"):
+                            parts = [
+                                child.text
+                                for child in elem.iter()
+                                if child.tag.endswith("}t") and child.text
+                            ]
+                            line = "".join(parts).strip()
+                            if line:
+                                lines.append(line)
+                    if lines:
+                        slides_text.append(f"Slide {idx}:\n" + "\n".join(lines))
+                return "\n\n".join(slides_text)
+    except Exception as exc:
+        logger.warning("OOXML text extraction failed: %s", exc)
+
+    return None
+
+
+async def _extract_any_file_text(
+    file_bytes: bytes,
+    filename: str,
+    content_type: Optional[str] = None,
+) -> tuple[str, str]:
+    """Universal text extractor for PDFs, Word/PPTX, Images (OCR), Audio (STT), and Text files.
+
+    Inspects extension, MIME content_type, AND magic bytes so files uploaded from SharedDrive or
+    My Resources without a file extension in their display title still route to the right parser.
+    """
+    lower_name = (filename or "").lower()
+    mime = (content_type or "").lower()
+    head = file_bytes[:16]
+
+    # 1. PDF (%PDF magic header, .pdf extension, or PDF MIME)
+    if head.startswith(b"%PDF") or lower_name.endswith(".pdf") or "pdf" in mime:
+        text = _extract_pdf_text(file_bytes)
+        if text.strip():
+            return text, "pdf"
+        ocr_text = await _ocr_scanned_pdf(file_bytes)
+        if ocr_text.strip():
+            return ocr_text, "pdf_ocr"
+        raise HTTPException(
+            status_code=422,
+            detail="Could not extract text from this PDF.",
+        )
+
+    # 2. Word (.docx) / PowerPoint (.pptx) / OpenXML ZIP
+    if (
+        head.startswith(b"PK\x03\x04")
+        or lower_name.endswith((".docx", ".pptx"))
+        or "wordprocessingml" in mime
+        or "presentationml" in mime
+    ):
+        ooxml_text = _extract_ooxml_text(file_bytes)
+        if ooxml_text is not None:
+            if not ooxml_text.strip():
+                raise HTTPException(status_code=422, detail="The Office document appears to be empty.")
+            return ooxml_text, "office_xml"
+        if head.startswith(b"PK\x03\x04"):
+            raise HTTPException(
+                status_code=422,
+                detail="ZIP archives cannot be summarised directly unless they are Word (.docx) or PowerPoint (.pptx) documents.",
+            )
+
+    # 3. Images (JPEG, PNG, GIF, WEBP) -> Groq Vision OCR
+    is_jpeg = head.startswith(b"\xff\xd8\xff")
+    is_png = head.startswith(b"\x89PNG\r\n\x1a\n")
+    is_gif = head.startswith((b"GIF87a", b"GIF89a"))
+    is_webp = head[:4] == b"RIFF" and file_bytes[8:12] == b"WEBP"
+    if (
+        is_jpeg
+        or is_png
+        or is_gif
+        or is_webp
+        or mime.startswith("image/")
+        or lower_name.endswith((".jpg", ".jpeg", ".png", ".webp", ".gif"))
+    ):
+        detected_mime = (
+            "image/jpeg" if is_jpeg
+            else "image/png" if is_png
+            else "image/gif" if is_gif
+            else "image/webp" if is_webp
+            else (mime if mime.startswith("image/") else "image/png")
+        )
+        ocr_text = await _ocr_image_bytes(file_bytes, detected_mime)
+        return ocr_text, "image_ocr"
+
+    # 4. Audio recordings -> Speech-to-Text
+    is_wav = head[:4] == b"RIFF" and file_bytes[8:12] == b"WAVE"
+    is_mp3 = head.startswith(b"ID3") or (len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0)
+    is_ogg = head.startswith(b"OggS")
+    is_flac = head.startswith(b"fLaC")
+    is_m4a = len(file_bytes) > 12 and file_bytes[4:8] == b"ftyp"
+    if (
+        is_wav
+        or is_mp3
+        or is_ogg
+        or is_flac
+        or (is_m4a and (mime.startswith("audio/") or lower_name.endswith(".m4a")))
+        or mime.startswith("audio/")
+        or lower_name.endswith((".mp3", ".wav", ".m4a", ".ogg", ".flac", ".aac", ".webm"))
+    ):
+        transcript = ""
+        if ASSEMBLYAI_API_KEY and aai:
+            try:
+                transcript = await _transcribe_with_assemblyai(file_bytes)
+            except Exception as exc:
+                logger.warning("AssemblyAI transcription fallback triggered: %s", exc)
+        if not transcript and groq_client:
+            audio_name = filename if "." in lower_name else "recording.mp3"
+            transcript = await _transcribe_with_groq(file_bytes, audio_name)
+        if not transcript.strip():
+            raise HTTPException(status_code=422, detail="Could not transcribe audio from this file.")
+        return transcript, "audio_stt"
+
+    # 5. Plain text / Markdown / CSV / notes (guard against unknown binary formats like legacy .doc)
+    if b"\x00" in file_bytes[:1024]:
+        raise HTTPException(
+            status_code=422,
+            detail="Unsupported binary file format. Please use PDF, Word (.docx), PowerPoint (.pptx), image, audio, or plain text files.",
+        )
+
+    text = file_bytes.decode("utf-8", errors="replace")
+    return text, "text"
+
+
+@app.post("/extract-file")
+async def extract_file_content(file: UploadFile = File(...), user=Depends(ai_heavy_limit)):
+    """Extract editable text from any supported document, image scan, or audio recording."""
+    file_bytes = await read_upload(file, MAX_DOCUMENT_UPLOAD_MB)
+    filename = file.filename or "document"
+    text, method = await _extract_any_file_text(file_bytes, filename, file.content_type)
+    if not text.strip():
+        raise HTTPException(status_code=422, detail="Could not extract text from the uploaded file.")
+    return {
+        "filename": filename,
+        "text": text,
+        "word_count": len(text.split()),
+        "method": method,
+    }
+
 
 @app.post("/summarise-file", response_model=InsightsResponse)
 async def summarise_file(file: UploadFile = File(...), user=Depends(ai_heavy_limit)):
-    """Upload a document (PDF, DOC, TXT) and get an AI-generated summary."""
+    """Upload a document (PDF, DOCX, PPTX, TXT), image scan, or audio recording and get AI summary + insights."""
     file_bytes = await read_upload(file, MAX_DOCUMENT_UPLOAD_MB)
     filename = file.filename or "document"
 
-    # Extract text based on file type
-    text = ""
-    if filename.lower().endswith(".pdf"):
-        text = _extract_pdf_text(file_bytes)
-    elif filename.lower().endswith((".txt", ".md", ".csv")):
-        text = file_bytes.decode("utf-8", errors="replace")
-    else:
-        text = file_bytes.decode("utf-8", errors="replace")
+    text, _method = await _extract_any_file_text(file_bytes, filename, file.content_type)
 
     if not text.strip():
         raise HTTPException(status_code=400, detail="Could not extract text from the uploaded file.")
@@ -556,9 +804,10 @@ async def summarise_file(file: UploadFile = File(...), user=Depends(ai_heavy_lim
             summary=data.get("summary", ""),
             insights=data.get("insights", []),
             key_topics=data.get("key_topics", []),
+            extracted_text=text,
         )
     except json.JSONDecodeError:
-        return InsightsResponse(summary=result, insights=[], key_topics=[])
+        return InsightsResponse(summary=result, insights=[], key_topics=[], extracted_text=text)
     except Exception as exc:
         logger.exception("File summarisation error")
         raise HTTPException(status_code=503, detail=f"AI service error: {exc}")
@@ -657,15 +906,22 @@ def _extract_pdf_text(file_bytes: bytes) -> str:
 
 @app.post("/parse-pdf")
 async def parse_pdf(file: UploadFile = File(...), user=Depends(ai_heavy_limit)):
-    """Extract text content from a PDF file."""
-    if not file.filename or not file.filename.lower().endswith(".pdf"):
+    """Extract text content from a PDF file (including scanned PDFs via Vision OCR fallback)."""
+    file_bytes = await read_upload(file, MAX_DOCUMENT_UPLOAD_MB)
+    is_pdf = (
+        (file.filename and file.filename.lower().endswith(".pdf"))
+        or (file.content_type and "pdf" in file.content_type.lower())
+        or file_bytes[:5].startswith(b"%PDF")
+    )
+    if not is_pdf:
         raise HTTPException(status_code=400, detail="File must be a PDF.")
 
-    file_bytes = await read_upload(file, MAX_DOCUMENT_UPLOAD_MB)
     text = _extract_pdf_text(file_bytes)
+    if not text.strip():
+        text = await _ocr_scanned_pdf(file_bytes)
 
     if not text.strip():
-        raise HTTPException(status_code=422, detail="Could not extract text from PDF. It may be image-only.")
+        raise HTTPException(status_code=422, detail="Could not extract text from PDF.")
 
     return {
         "filename": file.filename,

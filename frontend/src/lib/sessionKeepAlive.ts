@@ -1,18 +1,48 @@
 /**
- * Lets long-running work that involves no mouse or keyboard input (e.g. recording a live session
- * while the user listens) tell the inactivity logout "this person is still here". Each hold is
- * released by the function it returns, so a forgotten release can't keep a session open forever
- * once the owning component unmounts.
+ * Lets long-running features that involve no mouse or keyboard input — livestreaming, video
+ * conferencing (where pointer events stay inside the Daily.co iframe), and background AI jobs
+ * (transcription, OCR, PDF/file summarisation, fact-checking) — tell the 30-minute inactivity
+ * guard "this user's session is actively in use".
+ *
+ * Each call to holdSession() allocates a unique token, so overlapping holds (e.g. two background
+ * AI jobs running at once, or an AI summary triggered during a live session) are reference-counted
+ * independently and only release when the last active task finishes.
  */
-const holds = new Set<string>();
+
+export const KEEPALIVE_CHANGE_EVENT = 'tm-session-hold-change';
+
+const activeHolds = new Map<number, string>();
+let nextHoldId = 1;
+
+function notifyHoldChange() {
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(KEEPALIVE_CHANGE_EVENT));
+  }
+}
 
 export function holdSession(reason: string): () => void {
-  holds.add(reason);
+  const id = nextHoldId++;
+  activeHolds.set(id, reason);
+  notifyHoldChange();
+  let released = false;
   return () => {
-    holds.delete(reason);
+    if (released) return;
+    released = true;
+    activeHolds.delete(id);
+    notifyHoldChange();
   };
 }
 
 export function isSessionHeld(): boolean {
-  return holds.size > 0;
+  return activeHolds.size > 0;
+}
+
+/** Runs an async operation (e.g. background AI processing) while holding the session active. */
+export async function withSessionHold<T>(reason: string, task: () => Promise<T>): Promise<T> {
+  const release = holdSession(reason);
+  try {
+    return await task();
+  } finally {
+    release();
+  }
 }

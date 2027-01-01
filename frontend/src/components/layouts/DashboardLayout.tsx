@@ -196,6 +196,7 @@ function DashboardLayoutInner() {
         { to: '/dashboard/calendar', label: 'My Calendar', icon: Icons.Calendar, badgeCount: displayedBookingBadge },
         { to: '/dashboard/live-session', label: 'Live Session', icon: Icons.Radio },
         { to: '/dashboard/session-recordings', label: 'Session Recordings', icon: Icons.Film },
+        { to: '/dashboard/learning-zone', label: 'Learning Zone', icon: Icons.BarChart },
         { to: '/dashboard/ai-insights', label: 'AI Insights', icon: Icons.Sparkles },
       ];
     }

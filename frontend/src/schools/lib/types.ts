@@ -38,6 +38,15 @@ export interface OrganogramPerson {
   last_name: string;
   email: string;
   phone: string;
+  /** When true, an Admin login is created for this person (needs an email). */
+  admin_login?: boolean;
+}
+
+/** A role added to the organogram beyond the built-in ones. */
+export interface OrganogramRole extends OrganogramPerson {
+  id: string;
+  title: string;
+  category: 'leadership' | 'admin';
 }
 
 export interface SchoolOrganogram {
@@ -46,6 +55,7 @@ export interface SchoolOrganogram {
   school_manager?: OrganogramPerson;
   finance_manager?: OrganogramPerson;
   hr_manager?: OrganogramPerson;
+  extra_roles?: OrganogramRole[];
 }
 
 export interface PrimaryContactInfo {

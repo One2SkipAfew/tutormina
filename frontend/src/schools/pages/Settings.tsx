@@ -34,6 +34,7 @@ export default function Settings() {
     school_manager: school?.organogram?.school_manager ?? { ...EMPTY_PERSON },
     finance_manager: school?.organogram?.finance_manager ?? { ...EMPTY_PERSON },
     hr_manager: school?.organogram?.hr_manager ?? { ...EMPTY_PERSON },
+    extra_roles: school?.organogram?.extra_roles ?? [],
   });
   const [seeding, setSeeding] = useState(false);
 

@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { Copy, Download, Mail, MessageSquare, Printer, Send, Smartphone } from 'lucide-react';
 import { sendCredentialsEmail } from '../lib/api';
+import { brandStyle } from '../lib/brand';
+import type { BrandInput } from '../lib/brand';
 import { schoolsUrl } from '../lib/host';
 import type { AccountCredentials } from '../lib/types';
 import { Modal, useToast } from './ui';
@@ -28,7 +30,7 @@ export function buildCredentialsMessage(credentials: AccountCredentials, schoolN
   if (credentials.isReset) {
     return `Hi ${firstName},\n\nYour password for ${schoolName} on TutorMina Schools has been reset.\n\nSign in here: ${loginUrl}\nUsername: ${credentials.username}\nTemporary Password: ${credentials.password}\n\nYou will be prompted to set your own personal password when you sign in.`;
   }
-  return `Hi ${firstName},\n\n${schoolName} has created your TutorMina Schools account (${credentials.roleLabel}).\n\nSign in here: ${loginUrl}\nUsername: ${credentials.username}\nTemporary Password: ${credentials.password}\n\nSign in directly with these details — you’ll be prompted to choose your own password on first login.`;
+  return `Hi ${firstName},\n\nWelcome to ${schoolName}! Your TutorMina Schools account (${credentials.roleLabel}) is ready.\n\nSign in here: ${loginUrl}\nUsername: ${credentials.username}\nTemporary Password: ${credentials.password}\n\nSign in directly with these details — you’ll be prompted to choose your own password on first login.`;
 }
 
 export default function CredentialsShareModal({
@@ -37,12 +39,18 @@ export default function CredentialsShareModal({
   schoolName,
   extraAccounts,
   onClose,
+  brand,
+  celebrate = false,
 }: {
   credentials: AccountCredentials;
   schoolId: string;
   schoolName: string;
   extraAccounts?: AccountCredentials[];
   onClose: () => void;
+  /** The school's identity, so this screen uses its colours and emblem. */
+  brand?: BrandInput;
+  /** Show the welcome banner (used right after school setup). */
+  celebrate?: boolean;
 }) {
   const toast = useToast();
   const allAccounts = [credentials, ...(extraAccounts ?? [])];
@@ -155,6 +163,18 @@ export default function CredentialsShareModal({
               {acc.roleLabel}: {acc.full_name}
             </button>
           ))}
+        </div>
+      )}
+
+      {celebrate && (
+        <div className="sch-celebrate" style={brandStyle(brand)}>
+          <div className="sch-celebrate-emblem">
+            {brand?.logo_url ? <img src={brand.logo_url} alt="" /> : <span>{schoolName.charAt(0)}</span>}
+          </div>
+          <div>
+            <strong>Welcome to {schoolName}!</strong>
+            <span>Your school is set up. Share each login below, and everyone can start with their own password.</span>
+          </div>
         </div>
       )}
 

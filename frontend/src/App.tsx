@@ -78,6 +78,7 @@ function PublicNav() {
           <a href="/#offerings" onClick={() => setMobileMenuOpen(false)}>Offerings</a>
           <a href="/#platform" onClick={() => setMobileMenuOpen(false)}>Platform</a>
           <a href="/directory" onClick={() => setMobileMenuOpen(false)}>Directory</a>
+          <a href="https://schools.tutormina.africa" onClick={() => setMobileMenuOpen(false)}>TutorMina Schools</a>
           {session ? (
             <>
               <a href="/dashboard" onClick={() => setMobileMenuOpen(false)}>Dashboard</a>
@@ -190,7 +191,7 @@ function App() {
             } />
             <Route path="bookings" element={<MyBookings />} />
             <Route path="learning-zone" element={
-              <ProtectedRoute allowedRoles={['customer']}>
+              <ProtectedRoute allowedRoles={['customer', 'tutor', 'coach']}>
                 <LearningZone />
               </ProtectedRoute>
             } />

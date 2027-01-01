@@ -123,12 +123,20 @@ export default function MyStudents() {
                       <div>Next: {new Date(s.upcoming_session_date).toLocaleDateString()}</div>
                     )}
                   </div>
-                  <button
-                    className="btn btn-outline btn-sm student-action"
-                    onClick={() => setAccessTarget(s)}
-                  >
-                    Manage access
-                  </button>
+                  <div className="student-action" style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap' }}>
+                    <button
+                      className="btn btn-outline btn-sm"
+                      onClick={() => navigate(`/dashboard/learning-zone?student=${encodeURIComponent(s.id)}`)}
+                    >
+                      Set syllabus
+                    </button>
+                    <button
+                      className="btn btn-outline btn-sm"
+                      onClick={() => setAccessTarget(s)}
+                    >
+                      Manage access
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

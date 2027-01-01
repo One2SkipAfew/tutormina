@@ -13,6 +13,7 @@ import { useFactChecker } from '../../lib/useFactChecker';
 import { generateLiveNotes, summariseSession } from '../../lib/aiApi';
 import { supabase } from '../../lib/supabaseClient';
 import { provisionVideoRoom, getVideoRoomToken, buildRoomUrl } from '../../lib/videoRooms';
+import { holdSession } from '../../lib/sessionKeepAlive';
 import { useModal } from '../../contexts/NotificationContext';
 import '../../styles/live-session.css';
 
@@ -37,6 +38,10 @@ export default function VideoRoom() {
   const { roomId } = useParams<{ roomId: string }>();
   const navigate = useNavigate();
   const { profile } = useAuth();
+
+  // Pointer and keyboard activity inside the embedded Daily.co iframe doesn't bubble to the parent
+  // window, so hold the session open for the entire duration of the video call.
+  useEffect(() => holdSession('video-conferencing-room'), []);
 
   // Room info
   const [room, setRoom] = useState<{

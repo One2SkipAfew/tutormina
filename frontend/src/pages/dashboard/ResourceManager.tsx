@@ -1,12 +1,14 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../../contexts/AuthContext';
 import { createFolder, getFolders, deleteFolder, updateFolder, getFileAccessList, getFolderAccessList, setFileStudentShares, setFolderStudentShares, type ResourceAccessMember } from '../../lib/sharedDrive';
-import { getFiles, uploadFile, deleteFile as deleteSharedFile, updateFile, downloadFile, inferFileType, validateFile, fileExtension, getAllProviderFolders, type FolderWithDisplayPath } from '../../lib/sharedDrive';
+import { getFiles, uploadFile, deleteFile as deleteSharedFile, updateFile, downloadFile, inferFileType, validateFile, getAllProviderFolders, type FolderWithDisplayPath } from '../../lib/sharedDrive';
+import { getSessionNotes } from '../../lib/aiNotes';
 import { getMyStudents } from '../../lib/students';
-import { getZoneColor, formatFileSize, getAllowedExtensionsForType, getProviderAudienceLabel, FILE_LIMITS } from '../../types/lms';
+import { getZoneColor, formatFileSize, getAllowedExtensionsForType, getProviderAudienceLabel } from '../../types/lms';
 import type { Folder, SharedFile, FileType, FileVisibility } from '../../types/lms';
 import { ClipboardList, FileText, Film, Edit3, Book, BookOpen, Mic, Eye, Edit2, Trash2, Download, X, FolderPlus, Upload, UploadCloud, FolderOpen, Users, GripVertical, LayoutGrid, List, Sparkles, Lock, Globe, Camera, Check, AlertCircle, Loader2 } from 'lucide-react';
-import { FileThumbnailStage, TactileFolderCard, LocalFileUploadPreview, describeFileVisual, isImageFile } from '../../components/dashboard/ResourceCardVisuals';
+import { FileThumbnailStage, TactileFolderCard, LocalFileUploadPreview } from '../../components/dashboard/ResourceCardVisuals';
+import ResourceViewerModal, { type ResourceViewerTab } from '../../components/dashboard/ResourceViewerModal';
 import { useModal, useToast } from '../../contexts/NotificationContext';
 import '../../styles/shared-drive.css';
 
@@ -50,20 +52,6 @@ interface QueuedUpload {
 
 const titleFromFilename = (name: string) => name.replace(/\.[^/.]+$/, '');
 
-type PreviewKind = 'image' | 'video' | 'audio' | 'pdf' | 'text' | 'none';
-
-/** What the browser can actually render inline. Anything else (Office files, zips) gets a download card. */
-function getPreviewKind(file: SharedFile): PreviewKind {
-  const ext = fileExtension(file.storage_path || file.title);
-  const mime = (file.mime_type || '').toLowerCase();
-  if (isImageFile(file)) return 'image';
-  if (mime.startsWith('video/') || (FILE_LIMITS.ALLOWED_VIDEO_TYPES as readonly string[]).includes(ext) || file.file_type === 'video') return 'video';
-  if (mime.startsWith('audio/') || file.file_type === 'recording') return 'audio';
-  if (ext === '.pdf' || mime.includes('pdf')) return 'pdf';
-  if (ext === '.txt' || ext === '.md' || mime.startsWith('text/')) return 'text';
-  return 'none';
-}
-
 export default function ResourceManager() {
   const { profile } = useAuth();
   const role = profile?.role ?? 'customer';
@@ -87,6 +75,7 @@ export default function ResourceManager() {
     window.matchMedia('(max-width: 640px)').matches ? 'list' : 'grid'
   );
   const [activeFilter, setActiveFilter] = useState<FileType | ''>('');
+  const [aiOnlyFilter, setAiOnlyFilter] = useState(false);
 
   // Modals
   const [showNewFolder, setShowNewFolder] = useState(false);
@@ -94,7 +83,7 @@ export default function ResourceManager() {
   const [newFolderName, setNewFolderName] = useState('');
   const [newFolderDesc, setNewFolderDesc] = useState('');
   const [viewingFile, setViewingFile] = useState<SharedFile | null>(null);
-  const [noteContent, setNoteContent] = useState<string | null>(null);
+  const [viewerInitialTab, setViewerInitialTab] = useState<ResourceViewerTab>('content');
 
   // Share Folder / Share File Modal
   const [shareTarget, setShareTarget] = useState<{ kind: 'folder'; folder: Folder } | { kind: 'file'; file: SharedFile } | null>(null);
@@ -111,41 +100,9 @@ export default function ResourceManager() {
   const [shareLoading, setShareLoading] = useState(false);
   const [shareSaving, setShareSaving] = useState(false);
 
-  useEffect(() => {
-    // Only genuine text files are fetched as text. (A "notes" file can also be a PDF or Word doc,
-    // and reading those as text produces binary garbage.)
-    if (viewingFile && getPreviewKind(viewingFile) === 'text') {
-      if (!viewingFile.file_url) {
-        setNoteContent('No file URL available.');
-        return;
-      }
-      setNoteContent('Loading...');
-      fetch(viewingFile.file_url)
-        .then(res => res.text())
-        .then(text => setNoteContent(text))
-        .catch(() => setNoteContent('Failed to load note content.'));
-    } else {
-      setNoteContent(null);
-    }
-  }, [viewingFile]);
-
-  const renderMarkdown = (md: string): string => {
-    if (!md) return '';
-    let html = md
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;');
-    html = html.replace(/^### (.*$)/gim, '<h3 style="margin-top: 1.5rem; margin-bottom: 0.5rem; color: #1e293b;">$1</h3>');
-    html = html.replace(/^## (.*$)/gim, '<h2 style="margin-top: 1.5rem; margin-bottom: 0.5rem; color: #0f172a; border-bottom: 1px solid #e2e8f0; padding-bottom: 0.3rem;">$1</h2>');
-    html = html.replace(/^# (.*$)/gim, '<h1 style="margin-top: 1.5rem; margin-bottom: 0.5rem; color: #0f172a;">$1</h1>');
-    html = html.replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>');
-    html = html.replace(/\*(.*?)\*/g, '<em>$1</em>');
-    html = html.replace(/^\s*[-*+]\s+(.*$)/gim, '<li style="margin-left: 1.5rem; margin-bottom: 0.25rem;">$1</li>');
-    html = html.replace(/\n/g, '<br />');
-    // Clean up <br /> around headers and lists
-    html = html.replace(/(<\/h[1-3]>)\s*<br \/>/g, '$1');
-    html = html.replace(/(<\/li>)\s*<br \/>/g, '$1');
-    return html;
+  const openResourceViewer = (file: SharedFile, tab: ResourceViewerTab = 'content') => {
+    setViewerInitialTab(tab);
+    setViewingFile(file);
   };
 
   // Upload state. Several files can be queued at once (picking them one by one is painful on a
@@ -184,18 +141,53 @@ export default function ResourceManager() {
     if (!profile) return;
     setLoading(true);
     try {
-      const [folderData, fileData] = await Promise.all([
-        getFolders(currentFolderId, profile.id, activeFilter || undefined),
-        getFiles({ folderId: currentFolderId, uploadedBy: profile.id, fileType: activeFilter || undefined }),
-      ]);
-      setFolders(folderData);
-      setFiles(fileData);
+      if (aiOnlyFilter) {
+        const [allMyFiles, sessionNotes] = await Promise.all([
+          getFiles({ uploadedBy: profile.id }),
+          getSessionNotes(),
+        ]);
+        const summarised = allMyFiles.filter(
+          (f) => Boolean(f.ai_summary || (f.ai_insights && f.ai_insights.length > 0))
+        );
+        const virtualNotes: SharedFile[] = sessionNotes.map((n) => ({
+          id: n.id,
+          uploaded_by: n.profile_id,
+          folder_id: null,
+          title: n.title,
+          description: n.summary ? `${n.summary.substring(0, 120)}...` : 'AI Session Note',
+          file_type: 'notes',
+          storage_path: '',
+          file_url: null,
+          file_size_bytes: null,
+          duration_seconds: null,
+          mime_type: 'text/plain',
+          visibility: 'private',
+          shared_with_id: null,
+          ai_summary: n.summary ?? null,
+          ai_insights: n.insights ?? null,
+          ai_key_topics: n.key_topics ?? null,
+          ai_processed_at: n.created_at,
+          created_at: n.created_at,
+          updated_at: n.created_at,
+          uploader_name: 'TutorMina AI',
+          _aiNote: n,
+        } as SharedFile));
+        setFolders([]);
+        setFiles([...virtualNotes, ...summarised]);
+      } else {
+        const [folderData, fileData] = await Promise.all([
+          getFolders(currentFolderId, profile.id, activeFilter || undefined),
+          getFiles({ folderId: currentFolderId, uploadedBy: profile.id, fileType: activeFilter || undefined }),
+        ]);
+        setFolders(folderData);
+        setFiles(fileData);
+      }
     } catch (err) {
       console.error('Failed to load resources:', err);
     } finally {
       setLoading(false);
     }
-  }, [currentFolderId, profile, activeFilter]);
+  }, [currentFolderId, profile, activeFilter, aiOnlyFilter]);
 
   useEffect(() => {
     loadData();
@@ -699,14 +691,28 @@ export default function ResourceManager() {
         {FILE_TYPE_FILTERS.map(f => (
           <button
             key={f.value}
-            className={`drive-filter-chip ${activeFilter === f.value ? 'active' : ''}`}
+            type="button"
+            className={`drive-filter-chip ${!aiOnlyFilter && activeFilter === f.value ? 'active' : ''}`}
             onClick={() => {
+              setAiOnlyFilter(false);
               setActiveFilter(f.value as FileType | '');
             }}
           >
             <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>{f.icon} {f.label}</span>
           </button>
         ))}
+        <button
+          type="button"
+          className={`drive-filter-chip ${aiOnlyFilter ? 'active' : ''}`}
+          onClick={() => {
+            setActiveFilter('');
+            setAiOnlyFilter(v => !v);
+          }}
+        >
+          <span style={{ display: 'flex', alignItems: 'center', gap: '0.3rem' }}>
+            <Sparkles size={14} color={aiOnlyFilter ? '#FFFFFF' : '#C03B0E'} /> AI Insights &amp; Summaries
+          </span>
+        </button>
       </div>
 
       {/* Controls */}
@@ -947,7 +953,7 @@ export default function ResourceManager() {
                 draggable
                 data-testid={`file-card-${file.id}`}
                 className={`file-card ${isDragging ? 'is-dragging' : ''} ${isMergeTarget ? 'drop-target-merge' : ''}`}
-                onClick={() => setViewingFile(file)}
+                onClick={() => openResourceViewer(file, 'content')}
                 onDragStart={e => {
                   e.dataTransfer.effectAllowed = 'move';
                   e.dataTransfer.setData('application/x-tutormina-item', JSON.stringify({ kind: 'file', id: file.id }));
@@ -1004,44 +1010,56 @@ export default function ResourceManager() {
                       {isDraft ? <Lock size={10} /> : <Globe size={10} />}
                       {isDraft ? 'Draft' : 'Published'}
                     </span>
-                    {file.ai_summary && (
-                      <span className="tm-ai-summary-link" title="AI Summary generated">
+                    {file.file_type !== 'video' && !(file.mime_type || '').startsWith('video/') && (
+                      <button
+                        type="button"
+                        className="tm-ai-summary-link"
+                        onClick={() => openResourceViewer(file, 'ai')}
+                        title={file.ai_summary ? 'View AI Summary & Insights' : 'Generate AI Summary & Insights'}
+                      >
                         <Sparkles size={12} />
-                      </span>
+                        <span>{file.ai_summary ? 'AI Summary' : 'AI'}</span>
+                      </button>
                     )}
                   </div>
 
                   <div className="tm-card-actions">
                     <button
                       type="button"
-                      onClick={() => setViewingFile(file)}
-                      title="Preview file"
+                      onClick={() => openResourceViewer(file, 'content')}
+                      title="Preview & AI tools"
                     ><Eye size={15} /></button>
-                    {role !== 'customer' && (
+                    {role !== 'customer' && Boolean(file.storage_path) && (
                       <button
                         type="button"
                         onClick={() => openShareModal({ kind: 'file', file })}
                         title={`Share with ${audiencePluralLower}`}
                       ><Users size={15} /></button>
                     )}
-                    <button
-                      type="button"
-                      onClick={() => handleDownload(file)}
-                      title="Download"
-                      aria-label={`Download ${file.title}`}
-                    ><Download size={15} /></button>
-                    <button
-                      type="button"
-                      onClick={() => openEditFile(file)}
-                      title="Edit details or move to a folder"
-                      aria-label={`Edit ${file.title}`}
-                    ><Edit2 size={15} /></button>
-                    <button
-                      type="button"
-                      className="danger"
-                      onClick={() => handleDeleteFile(file.id)}
-                      title="Delete file"
-                    ><Trash2 size={15} /></button>
+                    {Boolean(file.file_url || file.storage_path) && (
+                      <button
+                        type="button"
+                        onClick={() => handleDownload(file)}
+                        title="Download"
+                        aria-label={`Download ${file.title}`}
+                      ><Download size={15} /></button>
+                    )}
+                    {Boolean(file.storage_path) && (
+                      <button
+                        type="button"
+                        onClick={() => openEditFile(file)}
+                        title="Edit details or move to a folder"
+                        aria-label={`Edit ${file.title}`}
+                      ><Edit2 size={15} /></button>
+                    )}
+                    {Boolean(file.storage_path) && (
+                      <button
+                        type="button"
+                        className="danger"
+                        onClick={() => handleDeleteFile(file.id)}
+                        title="Delete file"
+                      ><Trash2 size={15} /></button>
+                    )}
                   </div>
                 </div>
 
@@ -1056,89 +1074,34 @@ export default function ResourceManager() {
       </div>
 
       
-            {/* File Preview Modal */}
-      {viewingFile && (() => {
-        const kind = getPreviewKind(viewingFile);
-        const ModalIcon = describeFileVisual(viewingFile).Icon;
-        return (
-          <div className="upload-modal-overlay viewer-overlay" onClick={() => setViewingFile(null)}>
-            <div className="upload-modal viewer-modal" onClick={e => e.stopPropagation()}>
-              <div className="upload-modal-header viewer-header">
-                <div className="viewer-header-info">
-                  <div className="viewer-header-icon"><ModalIcon size={19} /></div>
-                  <div style={{ minWidth: 0 }}>
-                    <h3 className="viewer-header-title">{viewingFile.title}</h3>
-                    <p className="viewer-header-meta">{formatFileSize(viewingFile.file_size_bytes)} &middot; {new Date(viewingFile.created_at).toLocaleDateString()}</p>
-                  </div>
-                </div>
-                <button className="upload-modal-close" onClick={() => setViewingFile(null)} aria-label="Close"><X size={20} /></button>
-              </div>
-
-              <div className="upload-modal-body viewer-body">
-                {kind === 'image' && viewingFile.file_url ? (
-                  <div className="viewer-stage viewer-stage-dark">
-                    <img src={viewingFile.file_url} alt={viewingFile.title} className="viewer-image" />
-                  </div>
-                ) : kind === 'text' && noteContent ? (
-                  <div
-                    className="viewer-text"
-                    dangerouslySetInnerHTML={{ __html: renderMarkdown(noteContent) }}
-                  />
-                ) : kind === 'video' ? (
-                  <video src={viewingFile.file_url || undefined} controls playsInline preload="metadata" className="viewer-video" />
-                ) : kind === 'audio' ? (
-                  <div className="viewer-stage">
-                    <audio src={viewingFile.file_url || undefined} controls preload="metadata" style={{ width: '100%', maxWidth: '500px' }} />
-                  </div>
-                ) : kind === 'pdf' ? (
-                  <>
-                    <iframe src={viewingFile.file_url || undefined} className="viewer-frame" title={viewingFile.title} />
-                    {/* Phone browsers show only the first PDF page inside an iframe and can't scroll it. */}
-                    <a className="viewer-open-full" href={viewingFile.file_url || undefined} target="_blank" rel="noopener noreferrer">
-                      Open full PDF to read every page
-                    </a>
-                  </>
-                ) : (
-                  // Word / PowerPoint / Excel / zip etc. can't be rendered by a browser, so say so
-                  // plainly and put the Download button front and centre instead of a blank frame.
-                  <div className="viewer-stage viewer-no-preview">
-                    <div className="viewer-header-icon viewer-no-preview-icon"><ModalIcon size={30} /></div>
-                    <div className="viewer-no-preview-title">No preview for this file type</div>
-                    <div className="viewer-no-preview-text">Download it to open it in the right app.</div>
-                    <button type="button" className="btn btn-primary" onClick={() => handleDownload(viewingFile)}>
-                      <Download size={16} /> Download
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="upload-modal-footer viewer-footer">
-                <button className="btn btn-outline viewer-back" onClick={() => setViewingFile(null)}>
-                  Back to Resources
-                </button>
-
-                <div className="viewer-actions">
-                  <button className="btn btn-outline viewer-act viewer-act-download" onClick={() => handleDownload(viewingFile)}>
-                    <Download size={16} /> Download
-                  </button>
-                  <button className="btn btn-outline viewer-act viewer-act-edit" onClick={() => { const f = viewingFile; setViewingFile(null); openEditFile(f); }}>
-                    <Edit2 size={16} /> Edit
-                  </button>
-                  <button
-                    className="btn btn-outline viewer-act viewer-act-delete"
-                    onClick={() => {
-                      handleDeleteFile(viewingFile.id);
-                      setViewingFile(null);
-                    }}
-                  >
-                    <Trash2 size={16} /> Delete
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-        );
-      })()}
+      {/* Resource Preview + AI Summary & Insights Modal */}
+      {viewingFile && (
+        <ResourceViewerModal
+          file={viewingFile}
+          initialTab={viewerInitialTab}
+          onClose={() => setViewingFile(null)}
+          onFileUpdated={(updated) => {
+            setFiles((prev) => prev.map((f) => (f.id === updated.id ? updated : f)));
+            setViewingFile(updated);
+          }}
+          onEditMetadata={
+            viewingFile.storage_path
+              ? (f) => {
+                  setViewingFile(null);
+                  openEditFile(f);
+                }
+              : undefined
+          }
+          onDeleteFile={
+            viewingFile.storage_path
+              ? (id) => {
+                  handleDeleteFile(id);
+                  setViewingFile(null);
+                }
+              : undefined
+          }
+        />
+      )}
 
 {/* New Folder Modal */}
 

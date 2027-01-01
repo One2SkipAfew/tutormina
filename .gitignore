@@ -47,3 +47,9 @@ ai-api/dist/
 # Logs
 *.log
 npm-debug.log*
+
+# Marketing collateral (contains personal contact details) - never commit
+marketing/
+
+# Production database backups (contain personal data) - never commit
+backups/

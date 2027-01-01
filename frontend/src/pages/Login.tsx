@@ -1,10 +1,10 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useNavigate, Link, Navigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabaseClient';
 import { Eye, EyeOff } from 'lucide-react';
 import { useModal, useToast } from '../contexts/NotificationContext';
 import { useAuth } from '../contexts/AuthContext';
-import { IDLE_LOGOUT_FLAG } from '../components/shared/InactivityLogout';
+import IdleLogoutNotice from '../components/shared/IdleLogoutNotice';
 
 function getSafeRedirect(raw: string | null): string {
   if (raw && raw.startsWith('/') && !raw.startsWith('//')) {
@@ -21,13 +21,6 @@ export default function Login() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  // Set by the inactivity logout so people aren't left wondering why they were signed out.
-  const [loggedOutForInactivity] = useState(() => {
-    try { return window.sessionStorage.getItem(IDLE_LOGOUT_FLAG) === '1'; } catch { return false; }
-  });
-  useEffect(() => {
-    try { window.sessionStorage.removeItem(IDLE_LOGOUT_FLAG); } catch { /* storage blocked */ }
-  }, []);
   const { showModal } = useModal();
   const { showToast } = useToast();
   const navigate = useNavigate();
@@ -116,11 +109,7 @@ export default function Login() {
           </p>
         </div>
 
-        {loggedOutForInactivity && (
-          <div role="status" style={{ marginBottom: '1.25rem', padding: '0.75rem 1rem', borderRadius: '10px', background: '#FFF6EE', border: '1px solid #F0B98D', color: '#6B1A00', fontSize: '0.88rem', lineHeight: 1.5 }}>
-            You were logged out after an hour of inactivity. Please sign in again to continue.
-          </div>
-        )}
+        <IdleLogoutNotice />
         
 
 

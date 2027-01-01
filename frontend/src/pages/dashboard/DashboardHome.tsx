@@ -214,6 +214,7 @@ function getQuickActionsForRole(role: UserRole): QuickAction[] {
   if (role === 'tutor') {
     return [
       { icon: <UploadCloud size={24} />, label: 'Upload Resources', description: 'Share notes, past papers, or course material', to: '/dashboard/resources' },
+      { icon: <Target size={24} />, label: 'Learning Zone', description: 'Set student syllabuses, schedule reviews & track results', to: '/dashboard/learning-zone' },
       { icon: <HardDrive size={24} />, label: 'SharedDrive', description: 'Browse & share collaborative resources', to: '/dashboard/shared-drive' },
       { icon: <Users size={24} />, label: 'My Students', description: 'View and manage your students', to: '/dashboard/students' },
       { icon: <Eye size={24} />, label: 'Profile Visits', description: 'See who has viewed your profile', to: '/dashboard/profile-visits' },
@@ -223,6 +224,7 @@ function getQuickActionsForRole(role: UserRole): QuickAction[] {
   if (role === 'coach') {
     return [
       { icon: <UploadCloud size={24} />, label: 'Upload Resources', description: 'Share coaching materials & recordings', to: '/dashboard/resources' },
+      { icon: <Target size={24} />, label: 'Learning Zone', description: 'Set client programmes, schedule reviews & track outcomes', to: '/dashboard/learning-zone' },
       { icon: <HardDrive size={24} />, label: 'SharedDrive', description: 'Browse & share collaborative resources', to: '/dashboard/shared-drive' },
       { icon: <Users size={24} />, label: 'My Clients', description: 'View and manage your coaching clients', to: '/dashboard/students' },
       { icon: <Eye size={24} />, label: 'Profile Visits', description: 'See who has viewed your profile', to: '/dashboard/profile-visits' },

@@ -1,12 +1,12 @@
 import { useState } from 'react';
-import type { FormEvent, ReactNode } from 'react';
-import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import type { FormEvent } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowLeft, ArrowRight, BookOpen, Building2, CheckCircle2, Clock,
-  Eye, EyeOff, FileCheck2, FileText, KeyRound, LogOut, MailCheck, MessageCircle,
-  ShieldCheck, Smartphone, Sparkles, Upload, Users,
+  AlertTriangle, ArrowLeft, ArrowRight, CheckCircle2, Clock,
+  Eye, EyeOff, FileCheck2, KeyRound, LogOut, MailCheck, Upload, Users,
 } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
+import IdleLogoutNotice from '../../components/shared/IdleLogoutNotice';
 import { useSchool } from '../context/SchoolContext';
 import {
   completeFirstLoginPasswordReset, loginWithIdentifier, resubmitSchoolRegistration,
@@ -15,65 +15,7 @@ import {
 import { schoolsUrl } from '../lib/host';
 import type { School, SchoolOwnership, SchoolPhase } from '../lib/types';
 import { Field, useToast } from '../components/ui';
-
-export function PublicShell({ children }: { children: ReactNode }) {
-  return (
-    <div className="sch-public">
-      <header className="sch-public-nav">
-        <Link to="/" className="sch-public-brand"><img src="/logo.png" alt="" /> TutorMina <span>Schools</span></Link>
-        <nav>
-          <Link to="/signin" className="sch-btn sch-btn-ghost">Sign in</Link>
-          <Link to="/register" className="sch-btn sch-btn-primary">Register a school</Link>
-        </nav>
-      </header>
-      <main>{children}</main>
-      <footer className="sch-public-foot">
-        © {new Date().getFullYear()} TutorMina Schools · a <a href="https://tutormina.africa">TutorMina</a> product by From B 2 C
-      </footer>
-    </div>
-  );
-}
-
-const FEATURES = [
-  { icon: Building2, title: 'Verified school onboarding', text: 'Register your Primary (Gr 000–7) or High School (Gr 8–12), upload your certificate, and roll out grade by grade.' },
-  { icon: Users, title: 'Structured role hierarchy', text: 'Up to 2 Super Admins and 5 Admins manage classes, extra-murals, teachers, and coaches with clear access boundaries.' },
-  { icon: BookOpen, title: 'Learning Zone syllabus', text: 'Teachers & coaches set weekly, monthly, term, quarterly, semi-annual, and annual landmarks with opt-in reminders.' },
-  { icon: Sparkles, title: 'Teacher’s Room & AI tools', text: 'Stage and edit PDFs, Word docs, Excel spreadsheets, OCR scans, and audio transcripts before sharing to Resources.' },
-  { icon: MessageCircle, title: 'Class Representative messaging', text: 'Teachers assign Student or Parent Class Representatives who communicate directly in the Message Centre.' },
-  { icon: Smartphone, title: 'Unified Student & Parent view', text: 'Clean access to shared class resources, upcoming syllabus landmarks, and released results from any device.' },
-  { icon: FileText, title: 'Resources & study materials', text: 'Share notes, study guides, spreadsheets, and past papers strictly scoped to each class or selected learners.' },
-  { icon: ShieldCheck, title: 'Row-level security by design', text: 'Strict database isolation keeps admin roles, staging drafts, and learner records protected against data leaks.' },
-];
-
-export function Landing() {
-  const { session } = useAuth();
-  const { school } = useSchool();
-  if (session && school) return <Navigate to="/app" replace />;
-  return (
-    <PublicShell>
-      <section className="sch-hero">
-        <div>
-          <h1>Your school’s classes, syllabus, resources, and families — in one secure workspace.</h1>
-          <p>Roll out TutorMina Schools grade by grade for your Primary or High School, prepare lessons in the Teacher’s Room, and keep learners and parents aligned.</p>
-          <div className="sch-hero-actions">
-            <Link to="/register" className="sch-btn sch-btn-primary sch-btn-lg">Register your school</Link>
-            <Link to="/signin" className="sch-btn sch-btn-ghost sch-btn-lg">Sign in</Link>
-          </div>
-          <p className="sch-muted">Approved school or have a username from your administrator/teacher? <Link to="/signin">Sign in here</Link>.</p>
-        </div>
-      </section>
-      <section className="sch-features">
-        {FEATURES.map(f => (
-          <div key={f.title} className="sch-card sch-feature">
-            <f.icon size={30} />
-            <h3>{f.title}</h3>
-            <p>{f.text}</p>
-          </div>
-        ))}
-      </section>
-    </PublicShell>
-  );
-}
+import { AuthLayout } from '../components/PublicShell';
 
 export function SignIn() {
   const navigate = useNavigate();
@@ -109,9 +51,14 @@ export function SignIn() {
   };
 
   return (
-    <PublicShell>
+    <AuthLayout
+      title="Welcome back"
+      intro="One sign-in for your whole school: administrators, teachers, coaches, learners and parents."
+      points={['Super Admins can sign in with the school name', 'Staff, learners and parents use the username the school gave them', 'First time? You’ll be asked to choose your own password']}
+    >
       <form className="sch-card sch-auth" onSubmit={submit}>
         <h1>Sign in</h1>
+        <IdleLogoutNotice />
         <p className="sch-muted">Sign in with your <strong>School Name</strong> (Super Admins), <strong>Username</strong>, or <strong>Email</strong>.</p>
         <Field label="School name, username, or email">
           <input
@@ -144,7 +91,7 @@ export function SignIn() {
         <hr />
         <p className="sch-muted">Registering a school on TutorMina? <Link to="/register">Apply to register your school</Link>.</p>
       </form>
-    </PublicShell>
+    </AuthLayout>
   );
 }
 
@@ -161,7 +108,11 @@ export function ResetPassword() {
     navigate('/app');
   };
   return (
-    <PublicShell>
+    <AuthLayout
+      title="Secure your account"
+      intro="Pick a password you don’t use anywhere else."
+      points={['Use at least 8 characters', 'A short phrase is easier to remember than symbols']}
+    >
       <form className="sch-card sch-auth" onSubmit={submit}>
         <h1>Choose a new password</h1>
         <Field label="New password" hint="At least 8 characters.">
@@ -174,7 +125,7 @@ export function ResetPassword() {
         </Field>
         <button className="sch-btn sch-btn-primary sch-btn-block sch-btn-lg">Save password</button>
       </form>
-    </PublicShell>
+    </AuthLayout>
   );
 }
 
@@ -475,7 +426,11 @@ export function RegisterSchool() {
 
   if (submittedSchool) {
     return (
-      <PublicShell>
+      <AuthLayout
+        title="You’re on your way"
+        intro="Here’s what happens next."
+        points={['Our team reviews your application', 'You’ll receive an email with the outcome', 'Sign in and set up your school’s identity, organogram and classes']}
+      >
         <div className="sch-card sch-auth sch-center" style={{ maxWidth: '540px' }}>
           <CheckCircle2 size={52} className="sch-accent" />
           <h1>School application submitted!</h1>
@@ -487,12 +442,17 @@ export function RegisterSchool() {
           </p>
           <Link to="/signin" className="sch-btn sch-btn-primary sch-btn-block sch-btn-lg">Go to Sign in</Link>
         </div>
-      </PublicShell>
+      </AuthLayout>
     );
   }
 
   return (
-    <PublicShell>
+    <AuthLayout
+      wide
+      title="Bring your school on board"
+      intro="Three short steps. Have these ready:"
+      points={['EMIS or registration number', 'School registration certificate (PDF or image)', 'Office email and contact numbers', 'ID or passport number and a photo of your primary administrator']}
+    >
       <form className="sch-card sch-auth sch-auth-wide" onSubmit={handleSubmit} style={{ maxWidth: '680px' }}>
         <h1>Register your school</h1>
         <p className="sch-muted">
@@ -743,7 +703,7 @@ export function RegisterSchool() {
           </>
         )}
       </form>
-    </PublicShell>
+    </AuthLayout>
   );
 }
 
@@ -776,7 +736,11 @@ export function Join() {
   };
 
   return (
-    <PublicShell>
+    <AuthLayout
+      title="You’ve been invited"
+      intro="Create your account to join your school’s workspace."
+      points={['Use the email address your invite was sent to', 'Already have a username and password? Just sign in']}
+    >
       <form className="sch-card sch-auth" onSubmit={submit}>
         <h1>Accept your invite</h1>
         <p className="sch-muted">{school ? <>You’ve been invited to <strong>{school}</strong>. </> : null}Sign in if your school already sent you a username and password.</p>
@@ -785,6 +749,6 @@ export function Join() {
         <Field label="Choose a password" hint="At least 8 characters."><input type="password" minLength={8} required value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} autoComplete="new-password" /></Field>
         <button className="sch-btn sch-btn-primary sch-btn-block sch-btn-lg" disabled={busy}>{busy ? 'Creating account…' : 'Create my account'}</button>
       </form>
-    </PublicShell>
+    </AuthLayout>
   );
 }

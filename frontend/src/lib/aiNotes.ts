@@ -48,6 +48,27 @@ export async function getSessionNotes(): Promise<AiSessionNote[]> {
   return data ?? [];
 }
 
+export async function updateSessionNote(
+  id: string,
+  updates: {
+    title?: string;
+    transcript?: string | null;
+    summary?: string | null;
+    insights?: string[] | null;
+    key_topics?: string[] | null;
+  }
+): Promise<AiSessionNote> {
+  const { data, error } = await supabase
+    .from('ai_session_notes')
+    .update(updates)
+    .eq('id', id)
+    .select()
+    .single();
+
+  if (error) throw error;
+  return data;
+}
+
 export async function deleteSessionNote(id: string): Promise<void> {
   const { error } = await supabase.from('ai_session_notes').delete().eq('id', id);
   if (error) throw error;
