@@ -31,6 +31,7 @@ export default function Privacy({ product = 'tutormina' }: { product?: Product }
             <li><strong>Staff and parents:</strong> name, username, contact details, role, and links to classes or learners.</li>
             <li><strong>Learners:</strong> name, date of birth if the school captures it, grade, classes and teams, parent contact details, coursework, marks and reports.</li>
             <li><strong>Content:</strong> messages, notices, files and other material that users add.</li>
+            <li><strong>Lesson recordings and AI notes:</strong> audio that a teacher or coach chooses to record in a class, which may include learners&rsquo; voices, and the transcripts, notes and AI insights that users create from recordings or documents.</li>
             <li><strong>Technical information:</strong> IP address, device and browser details, sign-in records and pages visited.</li>
           </ul>
         ) : (
@@ -65,7 +66,7 @@ export default function Privacy({ product = 'tutormina' }: { product?: Product }
         </p>
         {schools ? (
           <p>
-            The school must obtain the consent it needs, or have another lawful reason, before it adds a learner. Parents and guardians can ask the school to show, correct or remove their child&rsquo;s information, and can contact us if they need help.
+            The school must obtain the consent it needs, or have another lawful reason, before it adds a learner, and before a teacher or coach records a class in which learners may be heard. Parents and guardians can ask the school to show, correct or remove their child&rsquo;s information, and can contact us if they need help.
           </p>
         ) : (
           <p>
@@ -79,6 +80,7 @@ export default function Privacy({ product = 'tutormina' }: { product?: Product }
           {schools ? (
             <>
               <li><strong>Your school community,</strong> according to each person&rsquo;s role. Parents see information about their own children.</li>
+              <li><strong>The person who made them,</strong> for lesson recordings and AI notes. They are not shared with the school or with parents on the platform, and the person who made them can delete them at any time.</li>
               <li><strong>Our administrators,</strong> when they review an application, give support or look into a problem.</li>
             </>
           ) : (

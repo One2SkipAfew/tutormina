@@ -1,13 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { ArrowLeft, CalendarPlus, Square, Trash2, Video } from 'lucide-react';
+import { ArrowLeft, CalendarPlus, Mic, Square, Trash2, Video } from 'lucide-react';
 import { useAuth } from '../../contexts/AuthContext';
 import { useSchool } from '../context/SchoolContext';
 import { buildRoomUrl } from '../../lib/videoRooms';
 import { holdSession } from '../../lib/sessionKeepAlive';
 import { cohortsForView, formatDate, joinLiveClass, must, supabase } from '../lib/api';
 import type { LiveClass } from '../lib/types';
+import LessonRecorder from '../components/LessonRecorder';
 import { Badge, Empty, Field, Loading, Modal, PageHeader, useToast } from '../components/ui';
+
+/** Local calendar date. toISOString() would give yesterday just after midnight in South Africa. */
+const localDate = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 function isJoinable(l: LiveClass) {
   const start = new Date(l.starts_at).getTime();
@@ -23,8 +27,10 @@ export default function Live() {
   const [classes, setClasses] = useState<LiveClass[]>([]);
   const [loading, setLoading] = useState(true);
   const [scheduling, setScheduling] = useState(params.get('add') === '1');
+  const [recording, setRecording] = useState(false);
+  const [lessonTitle, setLessonTitle] = useState('');
   const canHost = view !== 'parent';
-  const myCohorts = view === 'leader' ? cohorts : cohortsForView(view, assignments, cohorts);
+  const myCohorts = view === 'leader' ? cohorts : cohortsForView(view, assignments, cohorts, user?.id);
 
   const load = useCallback(async () => {
     if (!school) return;
@@ -38,12 +44,13 @@ export default function Live() {
   const soon = new Date(now.getTime() + 10 * 60_000);
   const [form, setForm] = useState({
     title: '', description: '', cohort_id: params.get('cohort') ?? myCohorts[0]?.id ?? '',
-    date: soon.toISOString().slice(0, 10), time: soon.toTimeString().slice(0, 5), duration: 45,
+    date: localDate(soon), time: soon.toTimeString().slice(0, 5), duration: 45,
   });
 
   const schedule = async (startNow: boolean) => {
     if (!school || !user) return;
     if (!form.title.trim()) return toast.error('Give the class a title.');
+    if (!form.cohort_id && !isLeader) return toast.error('You need a class or team before you can host a live class.');
     try {
       const starts = startNow ? new Date() : new Date(`${form.date}T${form.time}`);
       const row = must(await supabase.from('sch_live_classes').insert({
@@ -52,7 +59,7 @@ export default function Live() {
       }).select().single()) as LiveClass;
       setScheduling(false);
       setParams({});
-      toast.success(startNow ? 'Opening your class…' : 'Live class scheduled. Parents in that class can see it.');
+      toast.success(startNow ? 'Opening your class…' : 'Live class scheduled. Learners and parents in that class can see it.');
       if (startNow) navigate(`/app/live/${row.id}`);
       else load();
     } catch (err) { toast.error(err); }
@@ -66,8 +73,20 @@ export default function Live() {
   return (
     <div className="sch-page">
       <PageHeader icon={<Video size={28} />} title={view === 'parent' ? 'Online Classes' : 'Live Classes'}
-        subtitle={view === 'parent' ? 'Join your child’s online lessons from here.' : 'Host lessons, revision sessions, team talks and assemblies on video.'}
-        actions={canHost && <button className="sch-btn sch-btn-primary" onClick={() => setScheduling(true)}><CalendarPlus size={20} /> New live class</button>} />
+        subtitle={view === 'parent' ? 'Join online lessons from here.' : 'Host lessons, revision sessions, team talks and assemblies on video, and record the audio.'}
+        actions={canHost && <>
+          {!recording && <button className="sch-btn sch-btn-ghost" onClick={() => setRecording(true)}><Mic size={20} /> Record a lesson</button>}
+          <button className="sch-btn sch-btn-primary" onClick={() => setScheduling(true)}><CalendarPlus size={20} /> New live class</button>
+        </>} />
+
+      {recording && (
+        <section className="sch-card">
+          <h2 className="sch-card-title"><Mic size={22} /> Record a lesson in your classroom</h2>
+          <p className="sch-muted">Uses this device’s microphone. The recording is private to you, and it stops and saves if you leave this page.</p>
+          <Field label="Lesson title"><input value={lessonTitle} onChange={e => setLessonTitle(e.target.value)} placeholder="e.g. Grade 4A fractions" /></Field>
+          <LessonRecorder title={lessonTitle} />
+        </section>
+      )}
 
       {loading ? <Loading /> : classes.length === 0 ? <Empty icon={<Video size={36} />} title="No live classes scheduled" /> : (
         <div className="sch-card-grid">
@@ -153,6 +172,12 @@ export function LiveRoom() {
         {live?.host_id === user?.id && <button className="sch-btn sch-btn-danger sch-btn-sm" onClick={end}><Square size={16} /> End class</button>}
       </div>
       <h1 className="sch-live-title">{live?.title}</h1>
+      {live && live.host_id === user?.id && src && (
+        <>
+          <LessonRecorder title={live.title} />
+          <p className="sch-muted sch-recorder-note">Records your microphone only. It stops and saves when you leave or end the class.</p>
+        </>
+      )}
       {error ? <Empty icon={<Video size={36} />} title="Couldn’t open the video" text={error} />
         : !src ? <Loading label="Connecting to the class…" />
         : <iframe className="sch-live-frame" src={src} title={live?.title ?? 'Live class'} allow="camera; microphone; fullscreen; speaker; display-capture; autoplay" />}

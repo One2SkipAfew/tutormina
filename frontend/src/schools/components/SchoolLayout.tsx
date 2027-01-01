@@ -3,8 +3,8 @@ import type { CSSProperties } from 'react';
 import { brandStyle } from '../lib/brand';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import {
-  Check, ChevronDown, FolderOpen, Home, LibraryBig, LogOut, MessageCircle, MoreHorizontal,
-  Plus, School as SchoolIcon, Settings, Sparkles, Target, Trophy, User, Users,
+  Check, ChevronDown, FolderOpen, Home, LibraryBig, Lightbulb, LogOut, MessageCircle, MoreHorizontal,
+  Plus, School as SchoolIcon, Settings, Sparkles, Target, Trophy, User, Users, Video,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import NotificationBell from '../../components/shared/NotificationBell';
@@ -23,6 +23,8 @@ const NAV: Record<ViewMode, NavItem[]> = {
     { to: '/app/cohorts', label: 'Classes & Extra-Murals', icon: SchoolIcon },
     { to: '/app/student-library', label: 'Student Library', icon: LibraryBig },
     { to: '/app/learning-zone', label: 'Learning Zone', icon: Target },
+    { to: '/app/live', label: 'Live Classes', icon: Video },
+    { to: '/app/insights', label: 'AI Insights', icon: Lightbulb },
     { to: '/app/resources', label: 'Resources', icon: FolderOpen },
     { to: '/app/inbox', label: 'Messages', icon: MessageCircle },
     { to: '/app/settings', label: 'School Settings', icon: Settings },
@@ -35,6 +37,8 @@ const NAV: Record<ViewMode, NavItem[]> = {
     { to: '/app/resources', label: 'Resources', icon: FolderOpen },
     { to: '/app/teachers-room', label: 'Teacher’s Room', icon: Sparkles },
     { to: '/app/learning-zone', label: 'Learning Zone', icon: Target },
+    { to: '/app/live', label: 'Live Classes', icon: Video },
+    { to: '/app/insights', label: 'AI Insights', icon: Lightbulb },
     { to: '/app/cohorts', label: 'My Classes', icon: SchoolIcon },
     { to: '/app/student-library', label: 'Student Library', icon: LibraryBig },
   ],
@@ -45,6 +49,8 @@ const NAV: Record<ViewMode, NavItem[]> = {
     { to: '/app/resources', label: 'Resources', icon: FolderOpen },
     { to: '/app/teachers-room', label: 'Coach’s Room', icon: Sparkles },
     { to: '/app/learning-zone', label: 'Learning Zone', icon: Target },
+    { to: '/app/live', label: 'Live Classes', icon: Video },
+    { to: '/app/insights', label: 'AI Insights', icon: Lightbulb },
     { to: '/app/cohorts', label: 'My Extra-Murals', icon: Trophy },
     { to: '/app/student-library', label: 'Student Library', icon: LibraryBig },
   ],
@@ -54,6 +60,8 @@ const NAV: Record<ViewMode, NavItem[]> = {
     { to: '/app/inbox', label: 'Messages', icon: MessageCircle },
     { to: '/app/resources', label: 'Resources', icon: FolderOpen },
     { to: '/app/learning-zone', label: 'Learning Zone', icon: Target },
+    { to: '/app/live', label: 'Online Classes', icon: Video },
+    { to: '/app/insights', label: 'AI Insights', icon: Lightbulb },
   ],
 };
 

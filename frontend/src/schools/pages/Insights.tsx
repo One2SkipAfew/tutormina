@@ -1,18 +1,42 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, Sparkles, TrendingUp, Award } from 'lucide-react';
+import { AlertTriangle, BarChart3, FileAudio, Sparkles, TrendingUp, Award } from 'lucide-react';
+import { useAuth } from '../../contexts/AuthContext';
 import { useSchool } from '../context/SchoolContext';
 import { cohortsForView, fullName, generateInsights, loadCohortStudents, must, supabase } from '../lib/api';
 import { achievementLevel, percent, weightedAverage } from '../lib/grades';
 import type { Assessment, Course, Result, Student } from '../lib/types';
+import NotesInsights from '../components/NotesInsights';
 import { Badge, Empty, Field, Loading, PageHeader, useToast } from '../components/ui';
 
 /** Level details for a CAPS level number, via a mark that falls inside it. */
 const levelAt = (level: number) => achievementLevel(level === 7 ? 85 : level === 1 ? 10 : level * 10 + 15);
 
 export default function Insights() {
+  const { view } = useSchool();
+  const isStaff = view !== 'parent';
+  const [tab, setTab] = useState<'notes' | 'marks'>('notes');
+
+  return (
+    <div className="sch-page">
+      <PageHeader icon={<Sparkles size={28} />} title="AI Insights"
+        subtitle={isStaff ? 'Get the main points from a lesson recording or notes, or see how a class is doing.' : 'Get the main points from your notes, documents and recordings.'} />
+      {isStaff && (
+        <div className="sch-tabs">
+          <button className={tab === 'notes' ? 'active' : ''} onClick={() => setTab('notes')}><FileAudio size={18} /> Recordings &amp; notes</button>
+          <button className={tab === 'marks' ? 'active' : ''} onClick={() => setTab('marks')}><BarChart3 size={18} /> Class marks</button>
+        </div>
+      )}
+      {isStaff && tab === 'marks' ? <MarksInsights /> : <NotesInsights showRecordings={isStaff} />}
+    </div>
+  );
+}
+
+/** How a class or team is doing, from its captured marks. */
+function MarksInsights() {
+  const { user } = useAuth();
   const { view, assignments, cohorts } = useSchool();
   const toast = useToast();
-  const options = view === 'leader' ? cohorts : cohortsForView(view, assignments, cohorts);
+  const options = view === 'leader' ? cohorts : cohortsForView(view, assignments, cohorts, user?.id);
   const [cohortId, setCohortId] = useState(options[0]?.id ?? '');
   const [courseId, setCourseId] = useState('');
   const [students, setStudents] = useState<Student[]>([]);
@@ -80,8 +104,7 @@ export default function Insights() {
   const maxLevel = Math.max(1, ...analysis.levels.map(l => l.n));
 
   return (
-    <div className="sch-page">
-      <PageHeader icon={<Sparkles size={28} />} title="AI Insights" subtitle="See how a class or team is doing, and get practical suggestions." />
+    <>
       {options.length === 0 ? <Empty title="No classes or teams to analyse yet" /> : (
         <>
           <div className="sch-toolbar">
@@ -155,6 +178,6 @@ export default function Insights() {
           )}
         </>
       )}
-    </div>
+    </>
   );
 }

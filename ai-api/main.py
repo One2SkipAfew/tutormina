@@ -151,7 +151,8 @@ groq_client = None
 if GROQ_API_KEY:
     try:
         from groq import Groq
-        groq_client = Groq(api_key=GROQ_API_KEY)
+        # Limits are per minute and the client waits as long as Groq asks, so give it a few turns.
+        groq_client = Groq(api_key=GROQ_API_KEY, max_retries=4)
         logger.info("Groq client initialised (text: %s, vision: %s, stt: %s).", GROQ_TEXT_MODEL, GROQ_VISION_MODEL, GROQ_STT_MODEL)
     except Exception as exc:
         logger.error("Failed to initialise Groq client: %s", exc)
@@ -264,16 +265,23 @@ async def _call_groq(system_prompt: str, user_prompt: str, max_tokens: int = 819
             detail="AI service not configured. Set GROQ_API_KEY in environment.",
         )
 
-    response = await asyncio.to_thread(
-        groq_client.chat.completions.create,
-        model=GROQ_TEXT_MODEL,
-        messages=[
-            {"role": "system", "content": system_prompt},
-            {"role": "user", "content": user_prompt},
-        ],
-        max_tokens=max_tokens,
-        temperature=0.3,
-    )
+    from groq import RateLimitError
+
+    try:
+        response = await asyncio.to_thread(
+            groq_client.chat.completions.create,
+            model=GROQ_TEXT_MODEL,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_prompt},
+            ],
+            max_tokens=max_tokens,
+            temperature=0.3,
+        )
+    except RateLimitError as exc:
+        # Groq's own message names our account and plan, and endpoints show this text to users.
+        logger.warning("Groq rate limit: %s", exc)
+        raise RuntimeError("The AI is very busy right now. Please try again in a few minutes.") from exc
     return _strip_reasoning(response.choices[0].message.content)
 
 
@@ -325,7 +333,14 @@ CHUNK_WORD_LIMIT = int(os.getenv("CHUNK_WORD_LIMIT", "5000"))
 
 def _split_text_into_chunks(text: str, max_words: int = CHUNK_WORD_LIMIT) -> list[str]:
     """Split text into chunks of approximately max_words, splitting on paragraph boundaries."""
-    paragraphs = text.split("\n\n")
+    paragraphs = []
+    for para in text.split("\n\n"):
+        # Audio transcripts arrive as one huge paragraph, so cut anything over the limit by words.
+        words = para.split()
+        if len(words) <= max_words:
+            paragraphs.append(para)
+        else:
+            paragraphs.extend(" ".join(words[i:i + max_words]) for i in range(0, len(words), max_words))
     chunks = []
     current_chunk = []
     current_word_count = 0
@@ -346,12 +361,12 @@ def _split_text_into_chunks(text: str, max_words: int = CHUNK_WORD_LIMIT) -> lis
     return chunks if chunks else [text]
 
 
-async def _call_groq_chunked(system_prompt: str, text: str, synthesis_prompt: str = "") -> str:
+async def _call_groq_chunked(system_prompt: str, text: str, synthesis_prompt: str = "", max_tokens: int = 8192) -> str:
     """Process potentially long text through Groq in chunks, then synthesize."""
     word_count = len(text.split())
 
     if word_count <= CHUNK_WORD_LIMIT:
-        return await _call_groq(system_prompt, text)
+        return await _call_groq(system_prompt, text, max_tokens)
 
     chunks = _split_text_into_chunks(text)
     logger.info("Chunking text: %d words -> %d chunks", word_count, len(chunks))
@@ -359,7 +374,7 @@ async def _call_groq_chunked(system_prompt: str, text: str, synthesis_prompt: st
     chunk_results = []
     for i, chunk in enumerate(chunks):
         chunk_header = f"[Chunk {i + 1} of {len(chunks)}]\n\n"
-        result = await _call_groq(system_prompt, chunk_header + chunk)
+        result = await _call_groq(system_prompt, chunk_header + chunk, max_tokens)
         chunk_results.append(f"--- Chunk {i + 1}/{len(chunks)} ---\n{result}")
 
     combined = "\n\n".join(chunk_results)
@@ -369,7 +384,19 @@ async def _call_groq_chunked(system_prompt: str, text: str, synthesis_prompt: st
         "cohesive, deduplicated document. Remove redundant headers. Preserve all unique information. "
         "Output clean, well-structured markdown."
     )
-    return await _call_groq(merge_system, combined)
+    return await _call_groq(merge_system, combined, max_tokens)
+
+
+# Long text is analysed in parts. Without this the merge step answers in markdown, and callers
+# that expect the insights JSON end up with no insights at all.
+MERGE_INSIGHTS_PROMPT = (
+    "You are given analyses of consecutive parts of one document or lesson. Merge them into one. "
+    "Return a JSON object with:\n"
+    '  "summary": a concise summary of the whole\n'
+    '  "insights": an array of 4-6 of the most useful insights, without duplicates\n'
+    '  "key_topics": an array of 5-8 key topics\n'
+    "Return ONLY the JSON object."
+)
 
 
 # ---------------------------------------------------------------------------
@@ -795,7 +822,7 @@ async def summarise_file(file: UploadFile = File(...), user=Depends(ai_heavy_lim
     )
 
     try:
-        result = await _call_groq_chunked(system_prompt, f"Document: {filename}\n\n{text}")
+        result = await _call_groq_chunked(system_prompt, f"Document: {filename}\n\n{text}", MERGE_INSIGHTS_PROMPT)
         result = result.strip()
         if result.startswith("```"):
             result = result.split("\n", 1)[-1].rsplit("```", 1)[0].strip()
@@ -848,14 +875,15 @@ async def generate_insights(input: TextInput, user=Depends(ai_text_limit)):
     system_prompt = (
         "You are an expert educational analyst. Analyse the provided content and generate insights. "
         "Return a JSON object with:\n"
-        '  "summary": a concise analysis summary\n'
-        '  "insights": an array of 4-6 actionable insights\n'
-        '  "key_topics": an array of key topics\n'
+        '  "summary": a concise analysis summary, under 80 words\n'
+        '  "insights": an array of 4-6 actionable insights, each under 30 words\n'
+        '  "key_topics": an array of up to 6 key topics\n'
         "Return ONLY the JSON object."
     )
 
     try:
-        result = await _call_groq_chunked(system_prompt, input.text)
+        # Groq refuses a request outright when its expected reply is over our per-minute output limit.
+        result = await _call_groq_chunked(system_prompt, input.text, MERGE_INSIGHTS_PROMPT, max_tokens=900)
         result = result.strip()
         if result.startswith("```"):
             result = result.split("\n", 1)[-1].rsplit("```", 1)[0].strip()

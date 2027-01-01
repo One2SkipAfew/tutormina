@@ -26,6 +26,8 @@ import Reports, { ReportPrint } from './pages/Reports';
 import Children, { ChildDetail } from './pages/Children';
 import Resources from './pages/Resources';
 import Inbox from './pages/Inbox';
+import Live, { LiveRoom } from './pages/Live';
+import Insights from './pages/Insights';
 import Settings from './pages/Settings';
 import SchoolProfile from './pages/SchoolProfile';
 import SchoolLearningZone from './pages/SchoolLearningZone';
@@ -131,6 +133,9 @@ export default function SchoolsApp({ basename }: { basename: string }) {
                 <Route path="resources" element={<Resources />} />
                 <Route path="inbox" element={<Inbox />} />
                 <Route path="inbox/:id" element={<Inbox />} />
+                <Route path="live" element={<Live />} />
+                <Route path="live/:id" element={<LiveRoom />} />
+                <Route path="insights" element={<Insights />} />
                 <Route path="courses" element={<OnlyFor views={STAFF}><Courses /></OnlyFor>} />
                 <Route path="courses/:id" element={<OnlyFor views={STAFF}><CourseDetail /></OnlyFor>} />
                 <Route path="courses/:id/mark/:aid" element={<OnlyFor views={STAFF}><Markbook /></OnlyFor>} />

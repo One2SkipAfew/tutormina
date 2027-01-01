@@ -1,5 +1,5 @@
 import { supabase } from './supabaseClient';
-import { processAudio, factCheck } from './aiApi';
+import { processAudio, factCheck, speechToText } from './aiApi';
 import { withSessionHold } from './sessionKeepAlive';
 import type {
   SessionRecording,
@@ -14,6 +14,8 @@ export interface UploadRecordingOptions {
   captureMethod?: SessionRecordingCaptureMethod;
   platform?: SessionRecordingPlatform | null;
   consentConfirmed?: boolean;
+  /** Known length, for browser-made recordings: their files carry no duration to read back. */
+  durationSeconds?: number;
 }
 
 /** Reads a media file's duration client-side via its own decoder. Resolves null if it can't be determined quickly. */
@@ -55,7 +57,7 @@ export async function uploadRecording(
     const [, durationSeconds] = await Promise.all([
       supabase.storage.from('session-recordings').upload(filePath, file, { cacheControl: '3600', upsert: false })
         .then(({ error }) => { if (error) throw error; }),
-      getMediaDuration(file, isVideo),
+      options.durationSeconds ?? getMediaDuration(file, isVideo),
     ]);
 
     const { data, error } = await supabase
@@ -179,6 +181,40 @@ export async function processRecording(recordingId: string): Promise<SessionReco
       throw err;
     }
   });
+}
+
+/** Turns a recording into text and keeps it on the row, without the fact-check that processRecording() runs. */
+export async function transcribeRecording(recording: SessionRecording): Promise<string> {
+  return withSessionHold('transcribe-recording', async () => {
+    const { transcript } = await speechToText(await downloadRecordingFile(recording));
+    if (!transcript?.trim()) throw new Error('No speech was found in this recording.');
+    const { error } = await supabase
+      .from('session_recordings')
+      .update({ transcript_text: transcript, status: 'ready', completed_at: new Date().toISOString() })
+      .eq('id', recording.id);
+    if (error) throw error;
+    return transcript;
+  });
+}
+
+/** A link for playing the recording back, valid for two hours. */
+export async function getRecordingUrl(recording: SessionRecording): Promise<string> {
+  const path = recording.video_path || recording.audio_path;
+  if (!path) throw new Error('Recording has no stored media file.');
+  const { data, error } = await supabase.storage.from('session-recordings').createSignedUrl(path, 2 * 60 * 60);
+  if (error) throw error;
+  return data.signedUrl;
+}
+
+/** Deletes the media file first, so a failure never leaves audio behind with nothing pointing to it. */
+export async function deleteRecording(recording: SessionRecording): Promise<void> {
+  const paths = [recording.video_path, recording.audio_path].filter((p): p is string => !!p);
+  if (paths.length) {
+    const { error } = await supabase.storage.from('session-recordings').remove(paths);
+    if (error) throw error;
+  }
+  const { error } = await supabase.from('session_recordings').delete().eq('id', recording.id);
+  if (error) throw error;
 }
 
 /** Detect which supported platform a meeting/tab URL belongs to, if any. */
