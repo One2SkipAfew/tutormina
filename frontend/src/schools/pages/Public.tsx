@@ -13,6 +13,7 @@ import {
   submitSchoolRegistration, supabase,
 } from '../lib/api';
 import { schoolsUrl } from '../lib/host';
+import { LEGAL_LAST_UPDATED } from '../../lib/company';
 import type { School, SchoolOwnership, SchoolPhase } from '../lib/types';
 import { Field, useToast } from '../components/ui';
 import { AuthLayout } from '../components/PublicShell';
@@ -342,6 +343,7 @@ export function RegisterSchool() {
   const [confirmPassword, setConfirmPassword] = useState('');
   const [showPw, setShowPw] = useState(false);
   const [showConfirmPw, setShowConfirmPw] = useState(false);
+  const [agreed, setAgreed] = useState(false);
 
   const validateStep1 = (): string | null => {
     if (!registeredName.trim()) return 'Enter the School Registered Name.';
@@ -692,6 +694,11 @@ export function RegisterSchool() {
               </Field>
             </div>
 
+            <label className="sch-check-inline" style={{ alignItems: 'flex-start', margin: '.75rem 0', lineHeight: 1.5 }}>
+              <input type="checkbox" required checked={agreed} onChange={e => setAgreed(e.target.checked)} />
+              <span>I am authorised to act for this school. On its behalf I agree to the <Link to="/terms" target="_blank">Terms and Conditions</Link>, including the limits on TutorMina’s liability, and have read the <Link to="/privacy" target="_blank">Privacy Policy</Link>. The school will get the consent it needs from a parent or guardian before it adds a learner under 18.</span>
+            </label>
+
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: '.75rem', marginTop: '1rem' }}>
               <button type="button" className="sch-btn sch-btn-ghost" onClick={() => setStep(2)}>
                 <ArrowLeft size={18} /> Back
@@ -713,6 +720,7 @@ export function Join() {
   const toast = useToast();
   const [form, setForm] = useState({ name: params.get('name') ?? '', email: params.get('email') ?? '', password: '' });
   const [busy, setBusy] = useState(false);
+  const [agreed, setAgreed] = useState(false);
   const school = params.get('school');
 
   const submit = async (e: FormEvent) => {
@@ -722,7 +730,7 @@ export function Join() {
     const { data, error } = await supabase.auth.signUp({
       email: form.email.trim(),
       password: form.password,
-      options: { emailRedirectTo: schoolsUrl('/signin'), data: { full_name: form.name.trim(), first_name: first, last_name: rest.join(' '), app: 'schools' } },
+      options: { emailRedirectTo: schoolsUrl('/signin'), data: { full_name: form.name.trim(), first_name: first, last_name: rest.join(' '), app: 'schools', terms_accepted_at: new Date().toISOString(), terms_version: LEGAL_LAST_UPDATED } },
     });
     setBusy(false);
     if (error) {
@@ -747,6 +755,10 @@ export function Join() {
         <Field label="Your full name"><input required value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} /></Field>
         <Field label="Email address"><input type="email" required value={form.email} onChange={e => setForm(f => ({ ...f, email: e.target.value }))} autoComplete="email" /></Field>
         <Field label="Choose a password" hint="At least 8 characters."><input type="password" minLength={8} required value={form.password} onChange={e => setForm(f => ({ ...f, password: e.target.value }))} autoComplete="new-password" /></Field>
+        <label className="sch-check-inline" style={{ alignItems: 'flex-start', margin: '.75rem 0', lineHeight: 1.5 }}>
+          <input type="checkbox" required checked={agreed} onChange={e => setAgreed(e.target.checked)} />
+          <span>I agree to the <Link to="/terms" target="_blank">Terms and Conditions</Link>, including the limits on TutorMina’s liability, and have read the <Link to="/privacy" target="_blank">Privacy Policy</Link>.</span>
+        </label>
         <button className="sch-btn sch-btn-primary sch-btn-block sch-btn-lg" disabled={busy}>{busy ? 'Creating account…' : 'Create my account'}</button>
       </form>
     </AuthLayout>

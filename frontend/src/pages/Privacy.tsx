@@ -36,7 +36,7 @@ export default function Privacy({ product = 'tutormina' }: { product?: Product }
         ) : (
           <ul>
             <li><strong>Account information:</strong> name, email address, role and, if you choose to sign in with Google, basic details from your Google account.</li>
-            <li><strong>Student and client information:</strong> details you add to your profile, such as grade, school, field of study or occupation.</li>
+            <li><strong>Student and client information:</strong> details you add to your profile, such as grade, school, field of study or occupation. For a student under 18, we also collect the name, email address and consent of a parent or guardian.</li>
             <li><strong>Professional information:</strong> photo, qualifications and supporting documents, work history, references and their contact details, rates, availability and social media links.</li>
             <li><strong>Activity and content:</strong> bookings, messages, files, profile visits, session recordings, transcripts, notes and AI summaries.</li>
             <li><strong>Technical information:</strong> IP address, device and browser details, sign-in records and pages visited.</li>
@@ -69,7 +69,7 @@ export default function Privacy({ product = 'tutormina' }: { product?: Product }
           </p>
         ) : (
           <p>
-            Anyone under 18 may use TutorMina only with the consent of a parent or guardian. If you believe a child has given us information without that consent, email <ContactEmail /> and we will look into it and remove the information where required.
+            Anyone under 18 may use TutorMina only with the consent of a parent or guardian, which we ask for when a student signs up. If you believe a child has given us information without that consent, email <ContactEmail /> and we will look into it and remove the information where required.
           </p>
         )}
       </LegalSection>

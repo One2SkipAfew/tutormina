@@ -320,6 +320,20 @@ main {
 .legal-notice h2 { margin-top: 0; }
 .legal-notice > :last-child { margin-bottom: 0; }
 
+/* Terms acceptance and parental consent */
+.consent-fields { display: flex; flex-direction: column; gap: 0.9rem; font-size: 0.9rem; line-height: 1.5; text-align: left; color: var(--color-text-main); }
+.consent-fields fieldset { border: 0; padding: 0; margin: 0; display: flex; flex-wrap: wrap; gap: 0.4rem 1.5rem; }
+.consent-fields legend { font-weight: 600; padding: 0; margin-bottom: 0.4rem; }
+.consent-fields label:not(.consent-text) { display: flex; gap: 0.6rem; align-items: flex-start; cursor: pointer; }
+.consent-fields input[type="checkbox"], .consent-fields input[type="radio"] { width: 1.1rem; height: 1.1rem; margin: 0.15rem 0 0; flex-shrink: 0; accent-color: var(--color-primary); }
+.consent-fields a { color: var(--color-primary); text-decoration: underline; }
+.consent-guardian { display: flex; flex-direction: column; gap: 0.75rem; padding: 1rem; border: 1px solid var(--color-outline-variant); border-radius: 12px; background: var(--color-surface-low); }
+.consent-guardian p { margin: 0; font-weight: 600; }
+.consent-text { font-weight: 500; }
+.consent-text input { display: block; width: 100%; margin-top: 0.3rem; padding: 0.65rem; border: 1px solid var(--color-outline); border-radius: var(--radius-md); font: inherit; }
+.tm-modal-card.consent-gate { max-width: 520px; max-height: calc(100vh - 2rem); overflow-y: auto; }
+.consent-gate .tm-modal-buttons { margin-top: 1.5rem; }
+
 /* ============================================
    Notification System — Modals
    ============================================ */

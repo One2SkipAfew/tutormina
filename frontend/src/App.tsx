@@ -11,6 +11,7 @@ import Contact from './pages/Contact';
 import Terms from './pages/Terms';
 import Privacy from './pages/Privacy';
 import SiteFooter from './components/shared/SiteFooter';
+import ConsentGate from './components/legal/ConsentGate';
 import ProtectedRoute from './components/shared/ProtectedRoute';
 import InactivityLogout from './components/shared/InactivityLogout';
 import Directory from './pages/Directory';
@@ -113,6 +114,7 @@ function App() {
       <NotificationProvider>
       <Router>
         <InactivityLogout />
+        <ConsentGate />
         <Suspense fallback={<RouteFallback />}>
         <Routes>
           {/* Public Pages */}

@@ -5,6 +5,8 @@ import { Eye, EyeOff } from 'lucide-react';
 import { useModal, useToast } from '../contexts/NotificationContext';
 import type { LearnerType } from '../types/lms';
 import { PENDING_LEARNER_TYPE_KEY } from '../contexts/AuthContext';
+import ConsentFields from '../components/legal/ConsentFields';
+import { consentMetadata, EMPTY_CONSENT, isConsentComplete } from '../lib/consent';
 
 type Role = 'customer' | 'tutor' | 'coach';
 type UserType = 'learner' | 'professional' | null;
@@ -39,6 +41,7 @@ export default function Register() {
   const [userType, setUserType] = useState<UserType>(initialUserType);
   // For people booking sessions: tutoring -> 'student', coaching -> 'client'.
   const [learnerType, setLearnerType] = useState<LearnerType | null>(initialLearnerType);
+  const [consent, setConsent] = useState(EMPTY_CONSENT);
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
   const [resending, setResending] = useState(false);
@@ -69,9 +72,12 @@ export default function Register() {
     setRole(r);
   };
 
+  const isStudent = userType === 'learner' && learnerType === 'student';
+
   const handleRegister = async (e: React.FormEvent) => {
     e.preventDefault();
     if (userType === 'learner' && !learnerType) return;
+    if (!isConsentComplete(consent, isStudent)) return;
     setLoading(true);
 
     const { data: authData, error: authError } = await supabase.auth.signUp({
@@ -84,6 +90,7 @@ export default function Register() {
           last_name: lastName.trim(),
           role: role,
           ...(role === 'customer' ? { learner_type: learnerType ?? 'student' } : {}),
+          ...consentMetadata(consent, isStudent),
         }
       }
     });
@@ -454,6 +461,8 @@ export default function Register() {
             </div>
           </div>
           
+          <ConsentFields value={consent} onChange={setConsent} isStudent={isStudent} />
+
           <button type="submit" className="btn btn-primary" disabled={loading || !userType || (userType === 'learner' && !learnerType)} style={{ width: '100%', marginTop: '1rem' }}>
             {loading ? 'Creating account...' : 'Create Account'}
           </button>
