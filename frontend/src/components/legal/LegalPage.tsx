@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react';
-import { CONTACT_EMAIL, LEGAL_LAST_UPDATED } from '../../lib/company';
+import { Link } from 'react-router-dom';
+import { COMPANY_ADDRESS, COMPANY_NAME, COMPANY_REG_NUMBER, CONTACT_EMAIL, LEGAL_LAST_UPDATED } from '../../lib/company';
 
 /** Shared frame for the Terms and Privacy pages of TutorMina and TutorMina Schools. */
 export function LegalPage({ title, children }: { title: string; children: ReactNode }) {
@@ -21,6 +22,18 @@ export function LegalSection({ title, children }: { title: string; children: Rea
 /** Terms that limit liability or shift risk. The Consumer Protection Act (s 49) requires these to stand out. */
 export function LegalNotice({ children }: { children: ReactNode }) {
   return <div className="legal-notice">{children}</div>;
+}
+
+export function CompanyDetails() {
+  return (
+    <p>
+      {COMPANY_NAME}<br />
+      Registration number: {COMPANY_REG_NUMBER}<br />
+      Address: {COMPANY_ADDRESS}<br />
+      Email: <ContactEmail /><br />
+      Or use our <Link to="/contact">contact form</Link>.
+    </p>
+  );
 }
 
 export function ContactEmail() {

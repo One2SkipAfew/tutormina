@@ -1,5 +1,7 @@
 /** Company and product details shown in the footers, contact pages and legal pages of both sites. */
 export const COMPANY_NAME = 'From B 2 C (Pty) Ltd';
+export const COMPANY_REG_NUMBER = '2025/224679/07';
+export const COMPANY_ADDRESS = '11 The Straight Avenue, Pineslopes, Lonehill, Johannesburg, 2194';
 export const COMPANY_URL = 'https://fromb2c.africa';
 export const CONTACT_EMAIL = 'admin@fromb2c.africa';
 export const TUTORMINA_URL = 'https://tutormina.africa';

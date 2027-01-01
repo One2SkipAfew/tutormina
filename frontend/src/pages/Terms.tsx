@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ContactEmail, LegalNotice, LegalPage, LegalSection } from '../components/legal/LegalPage';
+import { CompanyDetails, ContactEmail, LegalNotice, LegalPage, LegalSection } from '../components/legal/LegalPage';
 import { COMPANY_NAME, COMPANY_URL } from '../lib/company';
 import type { Product } from '../lib/company';
 
@@ -120,12 +120,12 @@ export default function Terms({ product = 'tutormina' }: { product?: Product }) 
               <strong>As far as the law allows, we are not liable for session fees, deposits, travel or any other costs, and we do not pay refunds for sessions that are cancelled, missed, late or unsatisfactory.</strong> Any refund must be claimed from the professional who was paid.
             </p>
             <p>
-              Agree on the price, cancellation terms and refund terms with the professional before you pay. A professional may charge only a reasonable cancellation fee, and may not charge one if the person the booking was for has died or is in hospital.
+              Prices, discounts, payment, cancellations and refunds are whatever you and the professional agree, and it is up to the two of you to follow up on them. Agree on these before you pay. A professional may charge only a reasonable cancellation fee, and may not charge one if the person the booking was for has died or is in hospital.
             </p>
           </LegalNotice>
         )}
         <p>
-          If we charge for a service of our own, we will show you the full price and the refund terms before you pay. You will keep any right to cancel or to be refunded that the Consumer Protection Act 68 of 2008 or the Electronic Communications and Transactions Act 25 of 2002 gives you. You also remain responsible for your own data, device and internet costs.
+          If we introduce online payments or charge for a service of our own, we will show you the full price and the refund terms before you pay. You will keep any right to cancel or to be refunded that the Consumer Protection Act 68 of 2008 or the Electronic Communications and Transactions Act 25 of 2002 gives you. You also remain responsible for your own data, device and internet costs.
         </p>
       </LegalSection>
 
@@ -184,7 +184,7 @@ export default function Terms({ product = 'tutormina' }: { product?: Product }) 
       </LegalSection>
 
       <LegalSection title="11. Contact us">
-        <p>{COMPANY_NAME}<br />Email: <ContactEmail /><br />Or use our <Link to="/contact">contact form</Link>.</p>
+        <CompanyDetails />
       </LegalSection>
     </LegalPage>
   );

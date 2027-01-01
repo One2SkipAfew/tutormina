@@ -1,5 +1,5 @@
 import { Link } from 'react-router-dom';
-import { ContactEmail, LegalNotice, LegalPage, LegalSection } from '../components/legal/LegalPage';
+import { CompanyDetails, ContactEmail, LegalNotice, LegalPage, LegalSection } from '../components/legal/LegalPage';
 import { COMPANY_NAME, COMPANY_URL } from '../lib/company';
 import type { Product } from '../lib/company';
 
@@ -155,7 +155,7 @@ export default function Privacy({ product = 'tutormina' }: { product?: Product }
         <p>
           We may update this policy. The latest version and its date will always be on this page, and we will take reasonable steps to tell registered users about significant changes. Please read it together with our <Link to="/terms">Terms and Conditions</Link>.
         </p>
-        <p>{COMPANY_NAME}<br />Email: <ContactEmail /><br />Or use our <Link to="/contact">contact form</Link>.</p>
+        <CompanyDetails />
       </LegalSection>
     </LegalPage>
   );
