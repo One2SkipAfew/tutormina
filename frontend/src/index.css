@@ -650,16 +650,8 @@ main {
    Responsive Breakpoints
    ============================================ */
 
-@media (max-width: 768px) {
-  /* ---- General ---- */
-  .section {
-    padding: 3rem 0;
-  }
-
-  .glass-card {
-    padding: 1.25rem;
-  }
-
+/* The public nav collapses to a menu earlier than the rest: its links don't fit on one line below this. */
+@media (max-width: 1023px) {
   /* ---- Public Navbar ---- */
   .public-nav-toggle {
     display: flex;
@@ -706,6 +698,17 @@ main {
   @keyframes navSlideDown {
     from { opacity: 0; transform: translateY(-8px); }
     to { opacity: 1; transform: translateY(0); }
+  }
+}
+
+@media (max-width: 768px) {
+  /* ---- General ---- */
+  .section {
+    padding: 3rem 0;
+  }
+
+  .glass-card {
+    padding: 1.25rem;
   }
 
   /* ---- Footer ---- */
