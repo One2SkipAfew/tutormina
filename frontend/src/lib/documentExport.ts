@@ -232,6 +232,7 @@ function buildStoreZip(entries: { name: string; data: Uint8Array }[]): Blob {
 
 function escapeXml(str: string): string {
   // Strip XML-illegal control characters (except \t, \n, \r)
+  // eslint-disable-next-line no-control-regex
   const safe = str.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
   return safe
     .replace(/&/g, '&amp;')
